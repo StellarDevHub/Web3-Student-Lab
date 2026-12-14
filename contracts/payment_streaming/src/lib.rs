@@ -86,10 +86,7 @@ fn checked_or_abort(value: Option<i128>) -> i128 {
 
 /// Loads a stream record, aborting if the id is unknown.
 fn load_stream(env: &Env, stream_id: u32) -> Stream {
-    let stream: Option<Stream> = env
-        .storage()
-        .instance()
-        .get(&DataKey::Stream(stream_id));
+    let stream: Option<Stream> = env.storage().instance().get(&DataKey::Stream(stream_id));
     stream.unwrap_or_else(|| panic!("no stream"))
 }
 
@@ -150,13 +147,11 @@ impl PaymentStreaming {
         let deposit = checked_or_abort(rate_per_second.checked_mul(duration));
 
         let stream_id: u32 = env.storage().instance().get(&DataKey::NextId).unwrap_or(0);
-        let next_id = stream_id.checked_add(1).unwrap_or_else(|| panic!("overflow"));
+        let next_id = stream_id
+            .checked_add(1)
+            .unwrap_or_else(|| panic!("overflow"));
 
-        TokenClient::new(&env, &token).transfer(
-            &sender,
-            &env.current_contract_address(),
-            &deposit,
-        );
+        TokenClient::new(&env, &token).transfer(&sender, &env.current_contract_address(), &deposit);
 
         let stream = Stream {
             sender,
@@ -274,9 +269,7 @@ impl PaymentStreaming {
 
     /// Returns the stream record, or `None` if the id is unknown.
     pub fn get_stream(env: Env, stream_id: u32) -> Option<Stream> {
-        env.storage()
-            .instance()
-            .get(&DataKey::Stream(stream_id))
+        env.storage().instance().get(&DataKey::Stream(stream_id))
     }
 
     /// Returns the number of streams created so far. Valid ids are `0..stream_count()`.

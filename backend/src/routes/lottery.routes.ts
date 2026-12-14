@@ -30,6 +30,9 @@ lotteryRouter.get('/', (_req: Request, res: Response) => {
  *   post:
  *     summary: Buy lottery tickets
  *     tags: [Lottery]
+ *     responses:
+ *       201:
+ *         description: Tickets purchased successfully
  */
 lotteryRouter.post('/tickets', (req: Request, res: Response) => {
   const { amount } = req.body || {};

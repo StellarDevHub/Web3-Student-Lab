@@ -363,6 +363,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cicd-pipeline"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "commit-reveal-rng"
 version = "0.1.0"
 dependencies = [

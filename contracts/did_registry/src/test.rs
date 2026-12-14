@@ -503,7 +503,10 @@ fn test_recovery_signature_rotates_key_and_preserves_history() {
     client.set_recovery_key(&owner, &did, &recovery_key);
 
     let payload = client.key_rotation_payload(&did, &new_key);
-    let signature = recovery_signing_key.sign(&payload.to_alloc_vec());
+    let plen = payload.len() as usize;
+    let mut p_buf = [0u8; 256];
+    payload.copy_into_slice(&mut p_buf[..plen]);
+    let signature = recovery_signing_key.sign(&p_buf[..plen]);
     let signature = BytesN::from_array(&env, &signature.to_bytes());
     client.rotate_verification_key(&did, &new_key, &signature);
 
@@ -528,7 +531,7 @@ fn test_unauthorized_owner_change_uses_typed_error() {
     register_default(&env, &client, &owner, &did);
 
     let result = client.try_bind_github(&attacker, &did, &String::from_str(&env, "mallory"));
-    assert_eq!(result, Err(Ok(DidError::Unauthorized)));
+    assert_eq!(result, Err(Ok(DidError::Unauthorized.into())));
 }
 
 #[test]
@@ -544,5 +547,5 @@ fn test_verification_key_cannot_be_replaced_without_recovery_signature() {
     let replacement = BytesN::from_array(&env, &[24u8; 32]);
     client.set_verification_key(&owner, &did, &original);
     let result = client.try_set_verification_key(&owner, &did, &replacement);
-    assert_eq!(result, Err(Ok(DidError::Unauthorized)));
+    assert_eq!(result, Err(Ok(DidError::Unauthorized.into())));
 }

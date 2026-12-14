@@ -35,6 +35,7 @@ pub fn detect_fork(stored: &[LedgerSeal], canonical: &[LedgerSeal]) -> Option<u3
     fork
 }
 
+#[allow(dead_code)]
 pub async fn upsert_seals(pool: &IndexerPool, seals: &[LedgerSeal]) -> Result<()> {
     if seals.is_empty() {
         return Ok(());

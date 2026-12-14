@@ -1,7 +1,17 @@
 use super::*;
-use soroban_sdk::{testutils::Address as _, token, Env};
+use soroban_sdk::{
+    testutils::{Address as _, Ledger as _},
+    token, Env,
+};
 
-fn setup() -> (Env, Address, Address, Address, Address, YieldFarmingPoolClient<'static>) {
+fn setup() -> (
+    Env,
+    Address,
+    Address,
+    Address,
+    Address,
+    YieldFarmingPoolClient<'static>,
+) {
     let env = Env::default();
     env.mock_all_auths();
     let contract_id = env.register(YieldFarmingPool, ());
@@ -15,14 +25,7 @@ fn setup() -> (Env, Address, Address, Address, Address, YieldFarmingPoolClient<'
     let client = YieldFarmingPoolClient::new(&env, &contract_id);
     client.initialize(&admin, &staking_token, &reward_token, &10);
     token::StellarAssetClient::new(&env, &reward_token).mint(&contract_id, &1_000_000);
-    (
-        env,
-        contract_id,
-        admin,
-        staking_token,
-        reward_token,
-        client,
-    )
+    (env, contract_id, admin, staking_token, reward_token, client)
 }
 
 #[test]

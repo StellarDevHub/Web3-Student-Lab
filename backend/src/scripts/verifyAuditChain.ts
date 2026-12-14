@@ -1,6 +1,6 @@
 import prisma from '../db/index.js';
 import { computeRowHash, GENESIS_HASH } from '../utils/audit.js';
-import { computeMerkleRoot } from '../jobs/anchorMerkleRootJob.js';
+import { computeMerkleRoot } from '../services/tamperEvidentAuditService.js';
 import logger from '../utils/logger.js';
 
 export interface TamperedRowReport {
@@ -69,6 +69,7 @@ export async function verifyAuditChain(options?: {
 
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
+    if (!log) continue;
 
     // 1. Check prevHash linkage
     const actualPrevHash = log.prevHash || GENESIS_HASH;

@@ -186,8 +186,15 @@ fn test_cancel_mid_stream_vests_accrued_and_refunds_unvested() {
     let refund = client(&fx).cancel_stream(&fx.sender, &id);
 
     assert_eq!(refund, 500, "unvested 500 goes back to the sender");
-    assert_eq!(token_client(&fx).balance(&fx.recipient), 500, "accrued 500 vests to recipient");
-    assert_eq!(token_client(&fx).balance(&fx.sender), SENDER_FUNDS - 1000 + 500);
+    assert_eq!(
+        token_client(&fx).balance(&fx.recipient),
+        500,
+        "accrued 500 vests to recipient"
+    );
+    assert_eq!(
+        token_client(&fx).balance(&fx.sender),
+        SENDER_FUNDS - 1000 + 500
+    );
     assert_eq!(token_client(&fx).balance(&fx.contract_id), 0);
 
     let stream = client(&fx).get_stream(&id).unwrap();
@@ -370,14 +377,8 @@ fn test_overflow_in_deposit_is_rejected() {
 #[test]
 fn test_non_positive_rate_is_rejected() {
     let fx = setup();
-    let result = client(&fx).try_create_stream(
-        &fx.sender,
-        &fx.recipient,
-        &fx.token_id,
-        &0,
-        &100,
-        &200,
-    );
+    let result =
+        client(&fx).try_create_stream(&fx.sender, &fx.recipient, &fx.token_id, &0, &100, &200);
     assert!(result.is_err());
     assert_eq!(client(&fx).stream_count(), 0);
 }

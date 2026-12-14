@@ -176,9 +176,7 @@ impl YieldFarmingPool {
         let rate = Self::reward_rate(&env);
         let reward_per_token =
             math::reward_per_token(stored, elapsed, rate, Self::total_staked(&env))
-                .unwrap_or_else(|| {
-                    panic_with_error!(&env, YieldFarmingError::ArithmeticOverflow)
-                });
+                .unwrap_or_else(|| panic_with_error!(&env, YieldFarmingError::ArithmeticOverflow));
         Self::extend_instance_ttl(&env);
         reward_per_token
     }
@@ -220,7 +218,8 @@ impl YieldFarmingPool {
     }
 
     pub fn get_admin(env: Env) -> Address {
-        let admin = env.storage()
+        let admin = env
+            .storage()
             .instance()
             .get(&DataKey::Admin)
             .unwrap_or_else(|| panic_with_error!(&env, YieldFarmingError::Unauthorized));
@@ -249,9 +248,7 @@ impl YieldFarmingPool {
                 .get(&DataKey::Rewards(user.clone()))
                 .unwrap_or(0);
             let earned = math::earned(Self::user_stake(env, user), reward_per_token, paid, accrued)
-                .unwrap_or_else(|| {
-                    panic_with_error!(env, YieldFarmingError::ArithmeticOverflow)
-                });
+                .unwrap_or_else(|| panic_with_error!(env, YieldFarmingError::ArithmeticOverflow));
             env.storage()
                 .persistent()
                 .set(&DataKey::Rewards(user.clone()), &earned);

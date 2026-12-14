@@ -28,12 +28,7 @@ fn setup() -> (Env, Address, PaymentGatewayClient<'static>) {
     (env, admin, client)
 }
 
-fn fund_and_deposit(
-    env: &Env,
-    client: &PaymentGatewayClient<'_>,
-    user: &Address,
-    amount: i128,
-) {
+fn fund_and_deposit(env: &Env, client: &PaymentGatewayClient<'_>, user: &Address, amount: i128) {
     let payment_token = client.get_payment_token();
     token::StellarAssetClient::new(env, &payment_token).mint(user, &amount);
     client.deposit(user, &amount);

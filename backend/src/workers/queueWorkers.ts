@@ -24,7 +24,10 @@ import { QUEUE_FAILOVER_BUDGET_MS } from '../config/redis.js';
 import logger from '../utils/logger.js';
 import { startEvaluationWorker, stopEvaluationWorker } from './evaluationWorker.js';
 import { startMintingWorker, stopMintingWorker } from './mintingWorker.js';
-import { startVideoTranscodingWorker, stopVideoTranscodingWorker } from './videoTranscodingWorker.js';
+import {
+  startVideoTranscodingWorker,
+  stopVideoTranscodingWorker,
+} from './videoTranscodingWorker.js';
 
 export {
   computeDlqRetryDelayMs,
@@ -42,7 +45,11 @@ export function startQueueWorkers(manager: QueueManager = getQueueManager()): vo
 }
 
 export async function stopQueueWorkers(): Promise<void> {
-  await Promise.allSettled([stopMintingWorker(), stopEvaluationWorker(), stopVideoTranscodingWorker()]);
+  await Promise.allSettled([
+    stopMintingWorker(),
+    stopEvaluationWorker(),
+    stopVideoTranscodingWorker(),
+  ]);
   await getQueueManager().close();
 }
 
@@ -62,7 +69,10 @@ if (isEntrypoint) {
   const shutdown = (signal: string) => {
     logger.info(`[queueWorkers] ${signal} received; draining workers`);
     stopQueueWorkers().finally(() => {
-      logger.info('[queueWorkers] Redis queue failover stats', manager.getQueueFailoverStats());
+      logger.info(
+        '[queueWorkers] Redis queue failover stats',
+        getQueueManager().getQueueFailoverStats()
+      );
       process.exit(0);
     });
   };

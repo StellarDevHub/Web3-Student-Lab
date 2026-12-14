@@ -108,7 +108,10 @@ fn cast_vote(
     message.append(&Bytes::from_array(env, &proposal_id.to_be_bytes()));
     message.append(&Bytes::from(nullifier.clone()));
     message.append(&contract_id.to_xdr(env));
-    let signature = test_signing_key().sign(&message.to_alloc_vec()).to_bytes();
+    let msg_len = message.len() as usize;
+    let mut msg_buf = [0u8; 256];
+    message.copy_into_slice(&mut msg_buf[..msg_len]);
+    let signature = test_signing_key().sign(&msg_buf[..msg_len]).to_bytes();
     let proof = BytesN::from_array(env, &signature);
     client.vote(voter, &proposal_id, &additional_votes, &nullifier, &proof);
 }

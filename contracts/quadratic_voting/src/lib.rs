@@ -121,7 +121,11 @@ impl QuadraticVotingContract {
         let is_active_owner: bool = env.invoke_contract(
             &did_registry,
             &Symbol::new(&env, "is_active_owner"),
-            soroban_sdk::vec![&env, did.clone().into_val(&env), voter.clone().into_val(&env)],
+            soroban_sdk::vec![
+                &env,
+                did.clone().into_val(&env),
+                voter.clone().into_val(&env)
+            ],
         );
         if !is_active_owner {
             panic_with_error!(&env, QVError::InvalidIdentityProof);
@@ -216,7 +220,11 @@ impl QuadraticVotingContract {
         let is_active_owner: bool = env.invoke_contract(
             &did_registry,
             &Symbol::new(&env, "is_active_owner"),
-            soroban_sdk::vec![&env, did.clone().into_val(&env), voter.clone().into_val(&env)],
+            soroban_sdk::vec![
+                &env,
+                did.clone().into_val(&env),
+                voter.clone().into_val(&env)
+            ],
         );
         let is_valid_proof: bool = env.invoke_contract(
             &did_registry,
@@ -237,8 +245,7 @@ impl QuadraticVotingContract {
         let nullifier_key = DataKey::SpentNullifier(proposal_id, nullifier);
         let identity_key = DataKey::SpentDID(proposal_id, did.clone());
         let voter_identity_key = DataKey::VoterIdentity(voter.clone(), proposal_id);
-        let used_identity: Option<BytesN<32>> =
-            env.storage().persistent().get(&voter_identity_key);
+        let used_identity: Option<BytesN<32>> = env.storage().persistent().get(&voter_identity_key);
         if used_identity
             .as_ref()
             .map(|identity| identity != &did)
@@ -247,9 +254,7 @@ impl QuadraticVotingContract {
             panic_with_error!(&env, QVError::DuplicateIdentity);
         }
         if used_identity.is_none() {
-            env.storage()
-                .persistent()
-                .set(&voter_identity_key, &did);
+            env.storage().persistent().set(&voter_identity_key, &did);
         }
         Self::extend_persistent_ttl(&env, &voter_identity_key);
         for key in [&nullifier_key, &identity_key] {
@@ -344,14 +349,8 @@ impl QuadraticVotingContract {
         env.storage()
             .persistent()
             .set(&DataKey::Proposal(proposal_id), &proposal);
-        Self::extend_persistent_ttl(
-            &env,
-            &DataKey::UserCredits(voter.clone()),
-        );
-        Self::extend_persistent_ttl(
-            &env,
-            &DataKey::UserVotes(voter.clone(), proposal_id),
-        );
+        Self::extend_persistent_ttl(&env, &DataKey::UserCredits(voter.clone()));
+        Self::extend_persistent_ttl(&env, &DataKey::UserVotes(voter.clone(), proposal_id));
         Self::extend_persistent_ttl(&env, &DataKey::Proposal(proposal_id));
         Self::extend_instance_ttl(&env);
 

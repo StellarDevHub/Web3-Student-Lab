@@ -54,8 +54,9 @@ fn test_upgrade_to_with_timelock() {
     env.ledger()
         .set_timestamp(env.ledger().timestamp() + TIMELOCK_DELAY + 1);
 
-    // Call executes upgrade after timelock expiry
-    client.upgrade_to(&admin, &wasm2);
+    // Direct upgrade_to is disabled; upgrades must go through execute_upgrade
+    assert!(client.try_upgrade_to(&admin, &wasm2).is_err());
+    client.execute_upgrade(&admin, &wasm2);
 
     assert_eq!(client.get_implementation(), wasm2);
 }

@@ -74,7 +74,9 @@ export const parseSupportedDid = (did: string): ParsedDid => {
 
   const method = segments[1]!.toLowerCase();
   if (!SUPPORTED_DID_METHODS.has(method)) {
-    throw new DidValidationError(`Unsupported DID method. Supported methods: ${Array.from(SUPPORTED_DID_METHODS).join(', ')}`);
+    throw new DidValidationError(
+      `Unsupported DID method. Supported methods: ${Array.from(SUPPORTED_DID_METHODS).join(', ')}`
+    );
   }
 
   if (method === 'stellar') {
@@ -152,7 +154,9 @@ export const normalizeSorobanDid = (did: string | null | undefined): string | nu
   return parsed.normalizedDid;
 };
 
-export const normalizeSupportedDid = (did: string | null | undefined): string | null | undefined => {
+export const normalizeSupportedDid = (
+  did: string | null | undefined
+): string | null | undefined => {
   if (did === undefined) {
     return undefined;
   }
@@ -203,13 +207,20 @@ export const validateStudentDidCompatibility = (params: {
     }
 
     if (parsed.method === 'stellar' && parsed.subject !== normalizedWalletAddress) {
-      throw new DidValidationError('DID subject mismatch. Stellar DID subject must match the linked wallet address');
+      throw new DidValidationError(
+        'DID subject mismatch. Stellar DID subject must match the linked wallet address'
+      );
     }
 
-    if (parsed.method === 'soroban' && StrKey.isValidEd25519PublicKey(parsed.subject.toUpperCase())) {
+    if (
+      parsed.method === 'soroban' &&
+      StrKey.isValidEd25519PublicKey(parsed.subject.toUpperCase())
+    ) {
       const normalizedSubject = parsed.subject.toUpperCase();
       if (normalizedSubject !== normalizedWalletAddress) {
-        throw new DidValidationError('DID subject mismatch. Soroban DID subject must match the linked wallet address');
+        throw new DidValidationError(
+          'DID subject mismatch. Soroban DID subject must match the linked wallet address'
+        );
       }
     }
   }
@@ -281,70 +292,74 @@ export const register = async (data: RegisterRequest): Promise<any> => {
   const normalizedWalletAddress = walletAddress?.trim() || null;
 
   // Use transaction with pessimistic locking to prevent race conditions
-  const result = await prisma.$transaction(async (tx) => {
-    // Check if student already exists with row lock
-    const existingStudent = await tx.student.findUnique({
-      where: { email },
-    });
-
-    if (existingStudent) {
-      if (
-        normalizedWalletAddress &&
-        (!existingStudent.walletAddress || existingStudent.walletAddress === normalizedWalletAddress)
-      ) {
-        // Lock the row for update to prevent concurrent modifications
-        const lockedStudent = await tx.student.findUnique({
-          where: { id: existingStudent.id },
-        });
-
-        if (!lockedStudent) {
-          throw new Error('Student not found during update');
-        }
-
-        const linkedStudent = await tx.student.update({
-          where: { id: existingStudent.id },
-          data: {
-            firstName,
-            lastName,
-            walletAddress: normalizedWalletAddress,
-          },
-        });
-
-        return { student: linkedStudent, isUpdate: true };
-      }
-
-      throw new Error('Student with this email already exists');
-    }
-
-    // If wallet address is provided, check if it's already in use with row lock
-    if (normalizedWalletAddress) {
-      const existingWalletStudent = await tx.student.findUnique({
-        where: { walletAddress: normalizedWalletAddress },
+  const result = await prisma.$transaction(
+    async (tx) => {
+      // Check if student already exists with row lock
+      const existingStudent = await tx.student.findUnique({
+        where: { email },
       });
 
-      if (existingWalletStudent) {
-        throw new Error('This wallet is already linked to another profile');
+      if (existingStudent) {
+        if (
+          normalizedWalletAddress &&
+          (!existingStudent.walletAddress ||
+            existingStudent.walletAddress === normalizedWalletAddress)
+        ) {
+          // Lock the row for update to prevent concurrent modifications
+          const lockedStudent = await tx.student.findUnique({
+            where: { id: existingStudent.id },
+          });
+
+          if (!lockedStudent) {
+            throw new Error('Student not found during update');
+          }
+
+          const linkedStudent = await tx.student.update({
+            where: { id: existingStudent.id },
+            data: {
+              firstName,
+              lastName,
+              walletAddress: normalizedWalletAddress,
+            },
+          });
+
+          return { student: linkedStudent, isUpdate: true };
+        }
+
+        throw new Error('Student with this email already exists');
       }
+
+      // If wallet address is provided, check if it's already in use with row lock
+      if (normalizedWalletAddress) {
+        const existingWalletStudent = await tx.student.findUnique({
+          where: { walletAddress: normalizedWalletAddress },
+        });
+
+        if (existingWalletStudent) {
+          throw new Error('This wallet is already linked to another profile');
+        }
+      }
+
+      // Hash the password
+      const hashedPassword = await hashPassword(password);
+
+      // Create the student
+      const student = await tx.student.create({
+        data: {
+          email,
+          password: hashedPassword,
+          firstName,
+          lastName,
+          walletAddress: normalizedWalletAddress,
+        },
+      });
+
+      return { student, isUpdate: false };
+    },
+    {
+      isolationLevel: 'Serializable',
     }
-
-    // Hash the password
-    const hashedPassword = await hashPassword(password);
-
-    // Create the student
-    const student = await tx.student.create({
-      data: {
-        email,
-        password: hashedPassword,
-        firstName,
-        lastName,
-        walletAddress: normalizedWalletAddress,
-      },
-    });
-
-    return { student, isUpdate: false };
-  }, {
-    isolationLevel: 'Serializable',
-  });
+  );
 
   // Generate tokens
   const payload: TokenPayload = { userId: result.student.id };
@@ -419,4 +434,33 @@ export const getCurrentUser = async (token: string): Promise<User | null> => {
   } catch {
     return null;
   }
+};
+
+export interface ProfileStatusResult {
+  completed: boolean;
+  user: User | null;
+}
+
+/**
+ * Determine whether a Stellar wallet address already has a linked student
+ * profile. Used by the wallet-first onboarding flow before prompting the
+ * user to complete registration.
+ */
+export const getProfileStatusByWallet = async (
+  walletAddress: string
+): Promise<ProfileStatusResult> => {
+  const normalizedWalletAddress = walletAddress.trim();
+  if (!normalizedWalletAddress) {
+    return { completed: false, user: null };
+  }
+
+  const student = await prisma.student.findUnique({
+    where: { walletAddress: normalizedWalletAddress },
+  });
+
+  if (!student) {
+    return { completed: false, user: null };
+  }
+
+  return { completed: true, user: formatUserResponse(student) };
 };

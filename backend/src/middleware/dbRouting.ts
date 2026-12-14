@@ -7,11 +7,11 @@ import {
   runWithDbRoutingContext,
 } from '../db/requestContext.js';
 
-interface RequestWithUser extends Request {
+type RequestWithUser = Omit<Request, 'user'> & {
   user?: {
     id?: string;
   };
-}
+};
 
 const getFirstHeaderValue = (value: string | string[] | undefined): string | undefined => {
   if (Array.isArray(value)) {
@@ -65,8 +65,7 @@ export const extractDbRoutingSessionId = (req: Request): string | undefined => {
 
 export const extractPreferredRegion = (req: Request): string | undefined => {
   const region =
-    getFirstHeaderValue(req.headers['x-db-region']) ??
-    getFirstHeaderValue(req.headers['x-region']);
+    getFirstHeaderValue(req.headers['x-db-region']) ?? getFirstHeaderValue(req.headers['x-region']);
   return region ? region.toLowerCase() : undefined;
 };
 

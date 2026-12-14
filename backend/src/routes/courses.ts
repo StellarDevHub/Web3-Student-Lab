@@ -6,12 +6,9 @@ import prisma from '../db/index.js';
 import { multiTierCache } from '../lib/cache/multiTierCache.js';
 import { auditAction } from '../middleware/audit.js';
 import { createNotification } from '../notifications/index.js';
-import { sanitizeMarkdownContent } from '../services/contentSanitizer.js';
+import { sanitizeLessonMarkdown as sanitizeMarkdownContent } from '../services/contentSanitizer.js';
 import { getQueryString } from '../utils/queryParams.js';
 import logger from '../utils/logger.js';
-import { getQueryString } from '../utils/queryParams.js';
-
-
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -37,8 +34,6 @@ interface MockCourse {
 
 // Robust Mock Database for 100% Demo Uptime
 let courses: CourseView[] = [
-
-
   {
     id: 'cm1yxxxx-intro',
     title: 'Introduction to Web3 and Stellar',
@@ -137,11 +132,10 @@ async function loadLiveCourses() {
 // GET /api/courses - Get all courses
 router.get('/', async (_req, res) => {
   try {
-    const courses = await multiTierCache.getOrLoad(
-      'courses:list',
-      loadLiveCourses,
-      { ttlSeconds: cacheTTL.courses.list, staleSeconds: 60 }
-    );
+    const courses = await multiTierCache.getOrLoad('courses:list', loadLiveCourses, {
+      ttlSeconds: cacheTTL.courses.list,
+      staleSeconds: 60,
+    });
     res.json({ courses, dataSource: 'live' });
   } catch (error) {
     logger.error('Database unavailable in GET /courses, serving demo data', { error });
@@ -150,51 +144,47 @@ router.get('/', async (_req, res) => {
       dataSource: 'demo',
       message: 'Live course data is temporarily unavailable. Showing demo data.',
     });
-
   }
 });
 
 // GET /api/courses/:id - Get course by ID
-router.get(
-  '/:id',
-  async (req, res) => {
-    const id = typeof req.params.id === 'string' ? req.params.id : undefined;
-    if (!id) {
-      return res.status(400).json({ error: 'Course id is required' });
-    }
-    try {
-      const id = getQueryString(req.params.id);
-      const course = await multiTierCache.getOrLoad<CourseView | null>(
-        `course:${id}`,
-        async () => {
-          const availableCourses = await ensureSeedCourses();
-          return availableCourses.find((item) => item.id === id) ?? null;
-        },
-        {
-          ttlSeconds: cacheTTL.courses.detail,
-          staleSeconds: 60,
-          shouldCache: (value) => value !== null,
-        }
-      );
-      if (!course) {
-        return res.status(404).json({ error: 'Course not found' });
-      }
-
-      res.json({ course, dataSource: 'live' });
-    } catch (error) {
-      logger.error(`Database unavailable in GET /courses/${id}, checking demo data`, { error });
-      const demoCourse = courses.find((c) => c.id === id);
-      if (!demoCourse) {
-        return res.status(404).json({ error: 'Course not found', dataSource: 'demo' });
-      }
-      res.status(200).json({
-        course: demoCourse,
-        dataSource: 'demo',
-        message: 'Live course data is temporarily unavailable. Showing demo data.',
-      });
-    }
+router.get('/:id', async (req, res) => {
+  const id = typeof req.params.id === 'string' ? req.params.id : undefined;
+  if (!id) {
+    return res.status(400).json({ error: 'Course id is required' });
   }
-);
+  try {
+    const id = getQueryString(req.params.id);
+    const course = await multiTierCache.getOrLoad<CourseView | null>(
+      `course:${id}`,
+      async () => {
+        const availableCourses = await ensureSeedCourses();
+        return availableCourses?.find((item) => item.id === id) ?? null;
+      },
+      {
+        ttlSeconds: cacheTTL.courses.detail,
+        staleSeconds: 60,
+        shouldCache: (value) => value !== null,
+      }
+    );
+    if (!course) {
+      return res.status(404).json({ error: 'Course not found' });
+    }
+
+    res.json({ course, dataSource: 'live' });
+  } catch (error) {
+    logger.error(`Database unavailable in GET /courses/${id}, checking demo data`, { error });
+    const demoCourse = courses.find((c) => c.id === id);
+    if (!demoCourse) {
+      return res.status(404).json({ error: 'Course not found', dataSource: 'demo' });
+    }
+    res.status(200).json({
+      course: demoCourse,
+      dataSource: 'demo',
+      message: 'Live course data is temporarily unavailable. Showing demo data.',
+    });
+  }
+});
 
 // POST /api/courses - Create a new course
 // Write operations only ever succeed against the live database — a

@@ -136,6 +136,7 @@ pub async fn get_last_ledger(pool: &IndexerPool) -> Result<u32> {
     }
 }
 
+#[allow(dead_code)]
 pub async fn update_last_ledger(pool: &IndexerPool, last: u32) -> Result<()> {
     match pool {
         IndexerPool::Sqlite(p) => {
@@ -201,6 +202,7 @@ pub async fn persist_batch(
 
 /// Bulk-insert events idempotently. Event IDs include transaction hashes and
 /// event ordinals, allowing multiple events in one transaction without loss.
+#[allow(dead_code)]
 pub async fn insert_events(pool: &IndexerPool, events: &[crate::rpc::IndexedEvent]) -> Result<()> {
     if events.is_empty() {
         return Ok(());

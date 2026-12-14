@@ -23,7 +23,6 @@ import {
   type AuthenticationResponseJSON,
   type PublicKeyCredentialCreationOptionsJSON,
   type PublicKeyCredentialRequestOptionsJSON,
-  type AuthenticatorTransportFuture,
   type AuthenticatorAttachment,
 } from '@simplewebauthn/server';
 import { Redis } from 'ioredis';
@@ -86,7 +85,7 @@ export interface StoredPasskeyCredential {
   publicKey: string;
   signCount: number;
   userId: string;
-  transports?: AuthenticatorTransportFuture[];
+  transports?: string[];
   authenticatorAttachment?: AuthenticatorAttachment;
   deviceType?: 'singleDevice' | 'multiDevice';
   backedUp?: boolean;
@@ -197,9 +196,7 @@ export class PasskeyService {
   ): Promise<PublicKeyCredentialCreationOptionsJSON> {
     const existingCredentials = await this.getUserCredentials(userId);
     const preferredAttachment =
-      this.config.allowedAttachments.length === 1
-        ? this.config.allowedAttachments[0]
-        : undefined;
+      this.config.allowedAttachments.length === 1 ? this.config.allowedAttachments[0] : undefined;
 
     const options = await generateRegistrationOptions({
       rpName: this.config.rpName,
@@ -230,11 +227,7 @@ export class PasskeyService {
     };
 
     const key = `${REG_CHALLENGE_PREFIX}${userId}:${options.challenge}`;
-    await this.redis.setex(
-      key,
-      this.config.challengeTtlSeconds,
-      JSON.stringify(challengeRecord)
-    );
+    await this.redis.setex(key, this.config.challengeTtlSeconds, JSON.stringify(challengeRecord));
 
     return options;
   }
@@ -298,8 +291,7 @@ export class PasskeyService {
       );
     }
 
-    const { credential, credentialDeviceType, credentialBackedUp } =
-      verification.registrationInfo;
+    const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
 
     const stored: StoredPasskeyCredential = {
       id: credential.id,
@@ -338,7 +330,7 @@ export class PasskeyService {
   ): Promise<PublicKeyCredentialRequestOptionsJSON> {
     let allowCredentials: Array<{
       id: string;
-      transports?: AuthenticatorTransportFuture[];
+      transports?: string[];
     }> = [];
 
     if (userId) {
@@ -368,11 +360,7 @@ export class PasskeyService {
     };
 
     const key = `${AUTH_CHALLENGE_PREFIX}${options.challenge}`;
-    await this.redis.setex(
-      key,
-      this.config.challengeTtlSeconds,
-      JSON.stringify(challengeRecord)
-    );
+    await this.redis.setex(key, this.config.challengeTtlSeconds, JSON.stringify(challengeRecord));
 
     return options;
   }

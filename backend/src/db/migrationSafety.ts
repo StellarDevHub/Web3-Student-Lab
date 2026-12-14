@@ -1,7 +1,6 @@
 export const MIGRATION_LOCK_TIMEOUT_MS = 500;
 export const MIGRATION_STATEMENT_TIMEOUT_MS = 120_000;
-export const ONLINE_MIGRATION_SESSION_OPTIONS =
-  `-c lock_timeout=${MIGRATION_LOCK_TIMEOUT_MS}ms -c statement_timeout=${MIGRATION_STATEMENT_TIMEOUT_MS}ms`;
+export const ONLINE_MIGRATION_SESSION_OPTIONS = `-c lock_timeout=${MIGRATION_LOCK_TIMEOUT_MS}ms -c statement_timeout=${MIGRATION_STATEMENT_TIMEOUT_MS}ms`;
 
 export type LockingKind =
   | 'create_index_without_concurrently'
@@ -34,7 +33,7 @@ export function lintLockingStatements(name: string, sql: string): LockingOp[] {
     ops.push({
       migration: name,
       kind: 'create_index_without_concurrently',
-      subject: match[1].replace(/"/g, ''),
+      subject: (match[1] ?? '').replace(/"/g, ''),
     });
   }
 
@@ -45,7 +44,7 @@ export function lintLockingStatements(name: string, sql: string): LockingOp[] {
       ops.push({
         migration: name,
         kind: 'add_column_not_null',
-        subject: `${match[1].replace(/"/g, '')}.${match[2]}`,
+        subject: `${(match[1] ?? '').replace(/"/g, '')}.${match[2] ?? ''}`,
       });
     }
   }
@@ -56,7 +55,7 @@ export function lintLockingStatements(name: string, sql: string): LockingOp[] {
     ops.push({
       migration: name,
       kind: 'set_not_null',
-      subject: `${match[1].replace(/"/g, '')}.${match[2]}`,
+      subject: `${(match[1] ?? '').replace(/"/g, '')}.${match[2] ?? ''}`,
     });
   }
 
@@ -67,7 +66,7 @@ export function lintLockingStatements(name: string, sql: string): LockingOp[] {
       ops.push({
         migration: name,
         kind: 'add_foreign_key_without_not_valid',
-        subject: match[2],
+        subject: match[2] ?? '',
       });
     }
   }
@@ -78,7 +77,7 @@ export function lintLockingStatements(name: string, sql: string): LockingOp[] {
     ops.push({
       migration: name,
       kind: 'alter_column_type',
-      subject: `${match[1].replace(/"/g, '')}.${match[2]}`,
+      subject: `${(match[1] ?? '').replace(/"/g, '')}.${match[2] ?? ''}`,
     });
   }
 
@@ -87,7 +86,7 @@ export function lintLockingStatements(name: string, sql: string): LockingOp[] {
     ops.push({
       migration: name,
       kind: 'lock_table',
-      subject: match[1].replace(/"/g, ''),
+      subject: (match[1] ?? '').replace(/"/g, ''),
     });
   }
 

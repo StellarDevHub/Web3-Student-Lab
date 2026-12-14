@@ -7,7 +7,12 @@ import {
 } from '@aws-sdk/client-kms';
 import { Keypair, StrKey } from '@stellar/stellar-sdk';
 import { createHash, randomUUID } from 'crypto';
-import { VaultClient, assertVaultConfig, loadVaultConfig, type VaultConfig } from '../config/vault.js';
+import {
+  VaultClient,
+  assertVaultConfig,
+  loadVaultConfig,
+  type VaultConfig,
+} from '../config/vault.js';
 import logger, { auditLogger, getTraceId } from '../utils/logger.js';
 
 /**
@@ -83,7 +88,9 @@ export class AwsKmsHsmSigner implements HsmSigner {
       throw new Error('KMS GetPublicKey response did not contain public key bytes');
     }
 
-    this.publicKey = StrKey.encodeEd25519PublicKey(extractEd25519FromSpki(Buffer.from(response.PublicKey)));
+    this.publicKey = StrKey.encodeEd25519PublicKey(
+      extractEd25519FromSpki(Buffer.from(response.PublicKey))
+    );
     return this.publicKey;
   }
 
@@ -95,7 +102,7 @@ export class AwsKmsHsmSigner implements HsmSigner {
         // RAW + ED25519_SHA_512 is pure Ed25519 (RFC 8032), which is what Stellar expects.
         MessageType: MessageType.RAW,
         SigningAlgorithm: SigningAlgorithmSpec.ED25519_SHA_512,
-      }),
+      })
     );
 
     if (!response.Signature) {
@@ -149,11 +156,13 @@ export class VaultTransitHsmSigner implements HsmSigner {
     const { transitMountPath, transitKeyName, transitKeyVersion } = this.config;
     const response = await this.client.request<VaultTransitKeyData>(
       'GET',
-      `${transitMountPath}/keys/${encodeURIComponent(transitKeyName)}`,
+      `${transitMountPath}/keys/${encodeURIComponent(transitKeyName)}`
     );
 
     if (response.data.type !== 'ed25519') {
-      throw new Error(`Vault transit key "${transitKeyName}" is ${response.data.type}; Stellar requires ed25519`);
+      throw new Error(
+        `Vault transit key "${transitKeyName}" is ${response.data.type}; Stellar requires ed25519`
+      );
     }
 
     const version = transitKeyVersion ?? response.data.latest_version;
@@ -176,7 +185,7 @@ export class VaultTransitHsmSigner implements HsmSigner {
     const response = await this.client.request<{ signature: string; key_version?: number }>(
       'POST',
       `${transitMountPath}/sign/${encodeURIComponent(transitKeyName)}`,
-      { input: payload.toString('base64'), key_version: this.resolvedVersion },
+      { input: payload.toString('base64'), key_version: this.resolvedVersion }
     );
 
     const match = /^vault:v(\d+):(.+)$/.exec(response.data.signature || '');
@@ -208,7 +217,7 @@ export class SoftwareDevSigner implements HsmSigner {
   constructor(secretKey?: string) {
     if (!isSoftwareSignerPermitted()) {
       throw new Error(
-        `Software signer is restricted to NODE_ENV=development|test (current: ${process.env.NODE_ENV ?? 'unset'})`,
+        `Software signer is restricted to NODE_ENV=development|test (current: ${process.env.NODE_ENV ?? 'unset'})`
       );
     }
     const secret = secretKey ?? process.env.HSM_DEV_SIGNER_SECRET;
@@ -321,12 +330,14 @@ export class KmsSignerService {
       if (result.signature.length !== ED25519_SIGNATURE_BYTES) {
         throw new Error(
           `${this.signer.provider} returned a ${result.signature.length}-byte signature; ` +
-            `Stellar requires ${ED25519_SIGNATURE_BYTES}-byte Ed25519 signatures`,
+            `Stellar requires ${ED25519_SIGNATURE_BYTES}-byte Ed25519 signatures`
         );
       }
       // Defends against a misrouted key id or a compromised/misbehaving backend.
       if (!Keypair.fromPublicKey(publicKey).verify(payload, result.signature)) {
-        throw new Error(`${this.signer.provider} signature failed verification against ${publicKey}`);
+        throw new Error(
+          `${this.signer.provider} signature failed verification against ${publicKey}`
+        );
       }
 
       await this.audit('success', purpose, payload, publicKey, result, startedAt, null);
@@ -340,7 +351,10 @@ export class KmsSignerService {
   }
 
   /** Sign a Stellar transaction's hash in the HSM and attach the signature. */
-  public async signTransaction(tx: HsmSignableTransaction, context: SignContext = {}): Promise<SignedHashResult> {
+  public async signTransaction(
+    tx: HsmSignableTransaction,
+    context: SignContext = {}
+  ): Promise<SignedHashResult> {
     const signed = await this.signHash(tx.hash(), context);
     tx.addSignature(signed.publicKey, signed.signature.toString('base64'));
     return signed;
@@ -353,7 +367,7 @@ export class KmsSignerService {
     publicKey: string | null,
     result: HsmSignResult | null,
     startedAt: number,
-    error: string | null,
+    error: string | null
   ): Promise<void> {
     const base = {
       event: 'hsm.sign' as const,
@@ -403,8 +417,12 @@ export function createHsmSignerFromEnv(env: NodeJS.ProcessEnv = process.env): Hs
     return new SoftwareDevSigner();
   }
   throw new Error(
-    'No HSM provider configured: set HSM_PROVIDER=aws-kms|vault-transit (software-dev only outside production)',
+    'No HSM provider configured: set HSM_PROVIDER=aws-kms|vault-transit (software-dev only outside production)'
   );
 }
 
 export const kmsSignerService = new KmsSignerService();
+
+export function getKmsSignerService(): KmsSignerService {
+  return kmsSignerService;
+}

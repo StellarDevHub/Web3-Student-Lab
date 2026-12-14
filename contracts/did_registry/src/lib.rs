@@ -21,11 +21,11 @@
 // recovery key.
 
 #![no_std]
+use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, Address, Bytes, BytesN,
     Env, Map, String, Symbol, Vec,
 };
-use soroban_sdk::xdr::ToXdr;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -636,7 +636,12 @@ fn w3c_document(
     let mut assertion_method = Vec::new(env);
     for (index, key) in doc.historical_verification_keys.iter().enumerate() {
         let method_id = key_method_id(env, &identifier, index as u32 + 1);
-        verification_method.push_back(verification_method_entry(env, &identifier, &method_id, key));
+        verification_method.push_back(verification_method_entry(
+            env,
+            &identifier,
+            &method_id,
+            &key,
+        ));
     }
     if let Some(current_key) = doc.verification_key.as_ref() {
         let current_method_id =
@@ -665,7 +670,7 @@ fn w3c_document(
 
     W3CDIDDocument {
         context,
-        id: identifier,
+        id: identifier.clone(),
         verification_method,
         authentication,
         assertion_method,

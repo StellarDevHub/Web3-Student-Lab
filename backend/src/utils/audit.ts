@@ -30,13 +30,7 @@ function buildChainInput(
   action: string,
   payload: Record<string, unknown>
 ): string {
-  return [
-    prevHash ?? '',
-    timestamp,
-    userId ?? '',
-    action,
-    JSON.stringify(payload),
-  ].join('\x00');
+  return [prevHash ?? '', timestamp, userId ?? '', action, JSON.stringify(payload)].join('\x00');
 }
 
 /**
@@ -44,6 +38,8 @@ function buildChainInput(
  * file storage.  Sensitive fields must be stripped by the caller before
  * passing `details`.
  */
+export const GENESIS_HASH = '0'.repeat(64);
+
 export function computeRowHash(
   row: {
     action: string;
@@ -58,7 +54,7 @@ export function computeRowHash(
   },
   prevHash: string
 ): string {
-  const serializedRow = serializeAuditRow(row);
+  const serializedRow = JSON.stringify(row);
   return crypto.createHash('sha256').update(`${serializedRow}||${prevHash}`).digest('hex');
 }
 
@@ -133,17 +129,17 @@ export async function logAudit(data: AuditLogData) {
         payload: { ...payload, timestamp, legacyHash: hash },
       });
     } catch (chainError) {
-      logger.error('Failed to append audit event to hash chain', { error: chainError, correlationId });
+      logger.error('Failed to append audit event to hash chain', {
+        error: chainError,
+        correlationId,
+      });
     }
 
-    logger.info(
-      `Audit Log: ${data.action} by ${data.userEmail ?? data.userId ?? 'unknown'}`,
-      {
-        correlationId,
-        action: data.action,
-        entity: data.entity,
-      }
-    );
+    logger.info(`Audit Log: ${data.action} by ${data.userEmail ?? data.userId ?? 'unknown'}`, {
+      correlationId,
+      action: data.action,
+      entity: data.entity,
+    });
   } catch (error) {
     logger.error('Failed to create audit log:', {
       error,
@@ -187,8 +183,7 @@ export async function logRequestAudit(
     entity: entity ?? null,
     entityId: entityId ?? null,
     details: details ?? null,
-    ipAddress: (req.ip ?? req.socket?.remoteAddress) ?? null,
+    ipAddress: req.ip ?? req.socket?.remoteAddress ?? null,
     userAgent: (req.headers['user-agent'] as string | undefined) ?? null,
   });
 }
-

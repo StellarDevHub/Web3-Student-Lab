@@ -22,8 +22,8 @@ pub use payment_splitter::*;
 
 use soroban_certificate_contract::storage_ttl;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, Address,
-    token, Env, Symbol, Vec,
+    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, token,
+    Address, Env, Symbol, Vec,
 };
 
 // ── Storage keys ────────────────────────────────────────────────────────────
@@ -149,9 +149,7 @@ impl PaymentGateway {
         }
         token::Client::new(&env, &payment_token).decimals();
         env.storage().instance().set(&ADMIN, &admin);
-        env.storage()
-            .instance()
-            .set(&PAYMENT_TOKEN, &payment_token);
+        env.storage().instance().set(&PAYMENT_TOKEN, &payment_token);
         env.storage()
             .instance()
             .set(&PLATFORM_FEE_BPS, &DEFAULT_PLATFORM_FEE_BPS);

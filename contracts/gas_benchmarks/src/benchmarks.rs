@@ -344,10 +344,15 @@ fn bench_payment_gateway_endpoints() {
     let contract_id = env.register(crate::payment_gateway::PaymentGateway, ());
     let client = crate::payment_gateway::PaymentGatewayClient::new(&env, &contract_id);
     let admin = Address::generate(&env);
+    let token_admin = Address::generate(&env);
+    let payment_token = env
+        .register_stellar_asset_contract_v2(token_admin)
+        .address();
     let user = Address::generate(&env);
     let payee = Address::generate(&env);
+    soroban_sdk::token::StellarAssetClient::new(&env, &payment_token).mint(&user, &10_000);
 
-    let (cpu, mem) = measure(&env, || client.initialize(&admin));
+    let (cpu, mem) = measure(&env, || client.initialize(&admin, &payment_token));
     assert!(cpu > 0);
     record(
         "payment_gateway::initialize",

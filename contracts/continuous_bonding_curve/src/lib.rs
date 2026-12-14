@@ -101,22 +101,22 @@ pub mod fp18 {
     #[inline]
     pub fn mul(a: i128, b: i128) -> Option<i128> {
         let rounding = if (a < 0) ^ (b < 0) {
-            math::Rounding::Up
+            crate::math::Rounding::Up
         } else {
-            math::Rounding::Down
+            crate::math::Rounding::Down
         };
-        math::checked_mul_div_signed(a, b, SCALE18, rounding)
+        crate::math::checked_mul_div_signed(a, b, SCALE18, rounding)
     }
 
     /// Checked divide of two 18-decimal FP values.
     #[inline]
     pub fn div(a: i128, b: i128) -> Option<i128> {
         let rounding = if (a < 0) ^ (b < 0) {
-            math::Rounding::Up
+            crate::math::Rounding::Up
         } else {
-            math::Rounding::Down
+            crate::math::Rounding::Down
         };
-        math::checked_mul_div_signed(a, SCALE18, b, rounding)
+        crate::math::checked_mul_div_signed(a, SCALE18, b, rounding)
     }
 }
 

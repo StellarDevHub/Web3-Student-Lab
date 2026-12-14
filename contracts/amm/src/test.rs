@@ -594,6 +594,8 @@ fn fuzz_guard_cleared_after_failed_swap() {
 fn fuzz_guard_never_persists_across_multiple_operations() {
     let env = Env::default();
     let (admin, client, token_a, token_b, _) = setup(&env);
+    env.mock_all_auths_allowing_non_root_auth();
+    client.add_liquidity(&admin, &1_000_000, &1_000_000, &0);
 
     let user = Address::generate(&env);
     token::StellarAssetClient::new(&env, &token_a).mint(&user, &10_000_000);
@@ -603,7 +605,10 @@ fn fuzz_guard_never_persists_across_multiple_operations() {
         client.add_liquidity(&user, &(i * 100_000), &(i * 100_000), &0);
 
         let held = env.as_contract(&client.address, || env.storage().temporary().has(&RG_KEY));
-        assert!(!held, "guard must be absent after add_liquidity iteration {i}");
+        assert!(
+            !held,
+            "guard must be absent after add_liquidity iteration {i}"
+        );
 
         token::StellarAssetClient::new(&env, &token_a).mint(&user, &10_000);
         client.swap_a_for_b(&user, &10_000, &0);
@@ -613,8 +618,6 @@ fn fuzz_guard_never_persists_across_multiple_operations() {
     }
 }
 
-#[allow(dead_code)]
-fn test_guardian_pause_blocks_amm_operations() {
 #[test]
 fn test_guardian_pause_blocks_swaps_but_allows_liquidity_exit() {
     let env = Env::default();

@@ -120,6 +120,9 @@ pub enum ClientError {
     InvalidQuorum = 14,
     InvalidTrieProof = 15,
     InvalidTransaction = 16,
+    HeaderNotConfirmed = 17,
+    NonMonotonicReceiptIndex = 18,
+    InvalidReceipt = 19,
 }
 
 #[contract]
@@ -150,6 +153,13 @@ impl CrossChainClient {
         env.storage()
             .instance()
             .set(&ClientKey::ConfirmationDepth, &depth);
+    }
+
+    pub fn get_confirmation_depth(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&ClientKey::ConfirmationDepth)
+            .unwrap_or(12)
     }
 
     pub fn set_source_bridge(
@@ -252,26 +262,20 @@ impl CrossChainClient {
             return false;
         }
 
-        let threshold: u32 = Self::get_threshold(env.clone());
-        let mut valid_sigs: u32 = 0;
         let mut seen: Vec<BytesN<32>> = Vec::new(&env);
         for i in 0..signers.len() {
             let signer = signers.get(i).unwrap();
             if seen.contains(&signer) {
                 return false;
             }
-            seen.push_back(signer.clone());
+            seen.push_back(signer);
+        }
+
+        let threshold: u32 = Self::get_threshold(env.clone());
+        let mut valid_sigs: u32 = 0;
+        for i in 0..signers.len() {
+            let signer = signers.get(i).unwrap();
             if !Self::is_validator(env.clone(), signer.clone()) {
-                continue;
-            }
-            let mut already_counted = false;
-            for previous in 0..i {
-                if signers.get(previous).unwrap() == signer {
-                    already_counted = true;
-                    break;
-                }
-            }
-            if already_counted {
                 continue;
             }
             let signature = signatures.get(i).unwrap();
@@ -492,16 +496,16 @@ impl CrossChainClient {
     /// Legacy hash-chain unlock is disabled. Use `unlock_from_receipt`.
     pub fn unlock_asset(
         env: Env,
-        _caller: Address,
-        _chain_id: ChainId,
-        _tx_hash: BytesN<32>,
-        _leaf_hash: BytesN<32>,
-        _proof: Vec<BytesN<32>>,
-        _path: Bytes,
-        _expected_root: BytesN<32>,
-        _asset_id: BytesN<32>,
-        _recipient: Bytes,
-        _amount: i128,
+        caller: Address,
+        chain_id: ChainId,
+        tx_hash: BytesN<32>,
+        leaf_hash: BytesN<32>,
+        proof: Vec<BytesN<32>>,
+        path: Bytes,
+        expected_root: BytesN<32>,
+        asset_id: BytesN<32>,
+        recipient: Bytes,
+        amount: i128,
     ) -> bool {
         caller.require_auth();
         Self::assert_admin(&env, &caller);

@@ -125,7 +125,8 @@ function routePathMatches(routePath: string, documentedPath: string): boolean {
   return (
     routeSegments.length <= documentedSegments.length &&
     routeSegments.every(
-      (segment, index) => segment === documentedSegments[documentedSegments.length - routeSegments.length + index]
+      (segment, index) =>
+        segment === documentedSegments[documentedSegments.length - routeSegments.length + index]
     )
   );
 }
@@ -145,7 +146,7 @@ function validateOpenApiSpec(errors: string[]): void {
 
     for (const [key, child] of Object.entries(value)) {
       if (key === '$ref' && typeof child === 'string' && child.startsWith('#/components/')) {
-        const [, section, name] = child.split('/');
+        const [, , section, name] = child.split('/');
         if (!section || !name || !components[section]?.[name]) {
           errors.push(`Unresolved OpenAPI reference "${child}" at ${location}.`);
         }
@@ -158,7 +159,8 @@ function validateOpenApiSpec(errors: string[]): void {
   visit(spec.paths ?? {}, 'paths');
   for (const [documentedPath, pathItem] of Object.entries(spec.paths ?? {})) {
     for (const [method, operation] of Object.entries(pathItem)) {
-      if (!httpMethods.has(method.toLowerCase()) || !operation || typeof operation !== 'object') continue;
+      if (!httpMethods.has(method.toLowerCase()) || !operation || typeof operation !== 'object')
+        continue;
       const responses = (operation as OpenApiOperation).responses;
       if (!responses || Object.keys(responses).length === 0) {
         errors.push(`${method.toUpperCase()} ${documentedPath} has no documented responses.`);
@@ -181,9 +183,12 @@ function main(): void {
 
     const inspect = (node: ts.Node): void => {
       if (ts.isCallExpression(node) && isExpressRouteCall(node)) {
-        const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        const startLine =
+          sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
         const endLine = sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
-        const routeChanged = [...modifiedLines].some((line) => line >= startLine && line <= endLine);
+        const routeChanged = [...modifiedLines].some(
+          (line) => line >= startLine && line <= endLine
+        );
         if (routeChanged) {
           const routePath = getStaticRoutePath(
             ts.isCallExpression(node.expression) ? node.expression : node

@@ -12,7 +12,6 @@ generator client {
 // (configured in backend/prisma.config.ts) to bypass PgBouncer (BE-080).
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 model Student {
@@ -348,12 +347,12 @@ model AuditLog {
   ipAddress   String?
   userAgent   String?
   prevHash    String?
+  hash        String?
   createdAt   DateTime @default(now())
 
   @@index([createdAt])
-  @@map("audit_logs")
-  @@index([createdAt])
   @@index([hash])
+  @@map("audit_logs")
 }
 
 model MerkleAnchor {

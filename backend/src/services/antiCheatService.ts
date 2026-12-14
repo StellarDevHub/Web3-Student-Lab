@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import prisma from '../db/index.js';
 import logger from '../utils/logger.js';
 
 /**
@@ -28,15 +29,85 @@ export const MAX_COMPARABLE_TOKENS = 4000;
 const K_GRAM_SIZE = 5;
 
 const KEYWORDS = new Set([
-  'abstract', 'as', 'assert', 'break', 'case', 'catch', 'class', 'const', 'continue',
-  'default', 'delete', 'do', 'else', 'emit', 'enum', 'event', 'export', 'external',
-  'for', 'function', 'if', 'import', 'in', 'indexed', 'interface', 'internal', 'let',
-  'library', 'mapping', 'memory', 'modifier', 'new', 'override', 'payable', 'pragma',
-  'private', 'public', 'pure', 'require', 'return', 'returns', 'revert', 'storage',
-  'struct', 'throw', 'try', 'type', 'unchecked', 'using', 'var', 'view', 'virtual',
-  'while', 'contract', 'constructor', 'fn', 'pub', 'mut', 'impl', 'struct', 'let',
-  'return', 'if', 'else', 'loop', 'match', 'true', 'false', 'null', 'undefined',
-  'const', 'var', 'function', 'async', 'await', 'export', 'import', 'from', 'this',
+  'abstract',
+  'as',
+  'assert',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'emit',
+  'enum',
+  'event',
+  'export',
+  'external',
+  'for',
+  'function',
+  'if',
+  'import',
+  'in',
+  'indexed',
+  'interface',
+  'internal',
+  'let',
+  'library',
+  'mapping',
+  'memory',
+  'modifier',
+  'new',
+  'override',
+  'payable',
+  'pragma',
+  'private',
+  'public',
+  'pure',
+  'require',
+  'return',
+  'returns',
+  'revert',
+  'storage',
+  'struct',
+  'throw',
+  'try',
+  'type',
+  'unchecked',
+  'using',
+  'var',
+  'view',
+  'virtual',
+  'while',
+  'contract',
+  'constructor',
+  'fn',
+  'pub',
+  'mut',
+  'impl',
+  'struct',
+  'let',
+  'return',
+  'if',
+  'else',
+  'loop',
+  'match',
+  'true',
+  'false',
+  'null',
+  'undefined',
+  'const',
+  'var',
+  'function',
+  'async',
+  'await',
+  'export',
+  'import',
+  'from',
+  'this',
 ]);
 
 export type TokenKind = 'keyword' | 'identifier' | 'literal' | 'punct';
@@ -81,7 +152,7 @@ export function tokenize(source: string): Token[] {
   let i = 0;
 
   while (i < n) {
-    const ch = source[i];
+    const ch = source[i] ?? '';
 
     // Whitespace
     if (/\s/.test(ch)) {
@@ -124,7 +195,7 @@ export function tokenize(source: string): Token[] {
 
     // Numeric literal (incl. hex)
     if (/[0-9]/.test(ch)) {
-      while (i < n && /[0-9a-fA-FxX_.]/.test(source[i])) i++;
+      while (i < n && /[0-9a-fA-FxX_.]/.test(source[i] ?? '')) i++;
       tokens.push({ kind: 'literal', value: 'NUM' });
       continue;
     }
@@ -132,7 +203,7 @@ export function tokenize(source: string): Token[] {
     // Identifier / keyword
     if (/[A-Za-z_$]/.test(ch)) {
       const start = i;
-      while (i < n && /[A-Za-z0-9_$]/.test(source[i])) i++;
+      while (i < n && /[A-Za-z0-9_$]/.test(source[i] ?? '')) i++;
       const word = source.slice(start, i);
       if (KEYWORDS.has(word)) {
         tokens.push({ kind: 'keyword', value: word });
@@ -199,12 +270,12 @@ export function levenshteinSimilarity(a: string[], b: string[]): number {
     curr[0] = i;
     for (let j = 1; j <= b.length; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      curr[j] = Math.min((prev[j] ?? 0) + 1, (curr[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
     }
     [prev, curr] = [curr, prev];
   }
 
-  const distance = prev[b.length];
+  const distance = prev[b.length] ?? 0;
   return 1 - distance / maxLen;
 }
 
@@ -312,6 +383,63 @@ export function analyzeSubmission(
   }
 
   return report;
+}
+
+/** Bounded sweep of prior submissions compared per request, to cap latency. */
+export const MAX_PRIOR_SUBMISSIONS = 200;
+
+export interface SubmissionSimilarityRequest {
+  studentId: string;
+  exerciseId: string;
+  sourceCode: string;
+}
+
+export interface SubmissionSimilarityResult {
+  flagged: boolean;
+  maxScore: number;
+  matchedSubmissionId: string | null;
+  analysisMs: number;
+}
+
+/**
+ * Screens a submission against prior submissions stored for the same exercise
+ * and reports the strongest match. Runs at submission time (BE-098) before the
+ * work is queued for sandboxed evaluation.
+ */
+export async function analyzeSubmissionSimilarity(
+  request: SubmissionSimilarityRequest
+): Promise<SubmissionSimilarityResult> {
+  const started = process.hrtime.bigint();
+
+  const priorSubmissions = await prisma.exerciseSubmission.findMany({
+    where: {
+      exerciseId: request.exerciseId,
+      studentId: { not: request.studentId },
+    },
+    select: { id: true, sourceCode: true },
+    orderBy: { createdAt: 'desc' },
+    take: MAX_PRIOR_SUBMISSIONS,
+  });
+
+  const others: ExerciseSubmissionSource[] = priorSubmissions.map((row) => ({
+    id: row.id,
+    source: row.sourceCode,
+  }));
+
+  const report = analyzeSubmission(
+    { id: `pending:${request.studentId}:${request.exerciseId}`, source: request.sourceCode },
+    others
+  );
+
+  const topMatch = report.matches[0];
+  const analysisMs = Number(process.hrtime.bigint() - started) / 1_000_000;
+
+  return {
+    flagged: report.flagged,
+    maxScore: report.maxScore,
+    matchedSubmissionId: topMatch ? topMatch.otherSubmissionId : null,
+    analysisMs: round(analysisMs),
+  };
 }
 
 function round(value: number): number {

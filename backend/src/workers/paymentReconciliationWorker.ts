@@ -137,9 +137,7 @@ const DEFAULT_SLIPPAGE_TOLERANCE_BPS = Number(process.env.SLIPPAGE_TOLERANCE_BPS
 const DEFAULT_PARTIAL_PAYMENT_THRESHOLD_BPS = Number(
   process.env.PARTIAL_PAYMENT_THRESHOLD_BPS || 500
 ); // 5.00%
-const DEFAULT_POLL_INTERVAL_MS = Number(
-  process.env.PAYMENT_RECONCILIATION_INTERVAL_MS || 60_000
-);
+const DEFAULT_POLL_INTERVAL_MS = Number(process.env.PAYMENT_RECONCILIATION_INTERVAL_MS || 60_000);
 
 // In-memory store for alerts created during reconciliation (works alongside Prisma persistence)
 const inMemoryAlerts: ReconciliationAlertRecord[] = [];
@@ -326,8 +324,7 @@ export async function reconcilePayment(
   payment: ReconcilablePayment,
   options: ReconciliationOptions = {}
 ): Promise<PaymentReconciliationResult> {
-  const slippageToleranceBps =
-    options.slippageToleranceBps ?? DEFAULT_SLIPPAGE_TOLERANCE_BPS;
+  const slippageToleranceBps = options.slippageToleranceBps ?? DEFAULT_SLIPPAGE_TOLERANCE_BPS;
   const partialPaymentThresholdBps =
     options.partialPaymentThresholdBps ?? DEFAULT_PARTIAL_PAYMENT_THRESHOLD_BPS;
   const ledgerClient = options.ledgerClient ?? new HorizonLedgerClient();
@@ -615,7 +612,7 @@ export function generateDailyReconciliationReport(
 
     if (typeof p.slippageBps === 'number' && Number.isFinite(p.slippageBps)) {
       allSlippages.push(p.slippageBps);
-      slippageByCurrency[currency].push(p.slippageBps);
+      (slippageByCurrency[currency] ??= []).push(p.slippageBps);
     }
   }
 
@@ -628,14 +625,10 @@ export function generateDailyReconciliationReport(
 
   const averageSlippageBps =
     allSlippages.length > 0
-      ? Number(
-          (allSlippages.reduce((sum, v) => sum + v, 0) / allSlippages.length).toFixed(2)
-        )
+      ? Number((allSlippages.reduce((sum, v) => sum + v, 0) / allSlippages.length).toFixed(2))
       : 0;
   const maxSlippageBps =
-    allSlippages.length > 0
-      ? Math.max(...allSlippages.map((v) => Math.abs(v)))
-      : 0;
+    allSlippages.length > 0 ? Math.max(...allSlippages.map((v) => Math.abs(v))) : 0;
 
   return {
     reportDate: dateStr,
@@ -660,10 +653,7 @@ export function generateDailyReconciliationReport(
       alertTriggered: Boolean(p.alertTriggered),
       paidAt: (p.paidAt instanceof Date ? p.paidAt : new Date(p.paidAt)).toISOString(),
       reconciledAt: p.reconciledAt
-        ? (p.reconciledAt instanceof Date
-            ? p.reconciledAt
-            : new Date(p.reconciledAt)
-          ).toISOString()
+        ? (p.reconciledAt instanceof Date ? p.reconciledAt : new Date(p.reconciledAt)).toISOString()
         : null,
       reviewNotes: p.reviewNotes ?? null,
     })),

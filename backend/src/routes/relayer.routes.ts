@@ -5,7 +5,7 @@ import { GasRelayerService } from '../blockchain/gasRelayer.service.js';
 import { assertQuota, getUsage } from '../blockchain/relayerQuota.js';
 import logger from '../utils/logger.js';
 import { submitFeeBump } from '../workers/relayerWorker.js';
-import { getRelayerSigner } from '../services/relayerService.js';
+import { getKmsSignerService } from '../services/kmsSignerService.js';
 
 const router = Router();
 const relayer = new GasRelayerService();
@@ -61,8 +61,7 @@ router.post('/relay', authenticate, async (req: Request, res: Response) => {
   }
 
   try {
-    const signer = await getRelayerSigner();
-    const feeAccount = signer.publicKey;
+    const feeAccount = await getKmsSignerService().getPublicKey();
     const submitted = await submitFeeBump(feeBumpXdr, feeAccount, did, MAX_FEE_STROOPS);
     res.json({ hash: submitted.hash, ledger: submitted.ledger });
   } catch (err: any) {

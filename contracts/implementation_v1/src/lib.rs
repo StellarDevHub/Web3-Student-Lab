@@ -31,7 +31,6 @@ pub enum ImplDataKey {
     Score(Address),
 }
 
-
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum ImplError {
