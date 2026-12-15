@@ -4,10 +4,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { ErrorFallback } from '../ErrorFallback';
 
 describe('ErrorFallback', () => {
-  const originalEnv = process.env.NODE_ENV;
-
   afterEach(() => {
-    process.env.NODE_ENV = originalEnv;
+    vi.unstubAllEnvs();
   });
 
   it('renders the default message when no error is provided', () => {
@@ -39,7 +37,7 @@ describe('ErrorFallback', () => {
   });
 
   it('hides sensitive stack traces in production mode', () => {
-    process.env.NODE_ENV = 'production';
+    vi.stubEnv('NODE_ENV', 'production');
     const mockError = new Error('Sensitive Database Password');
     render(<ErrorFallback error={mockError} />);
     
@@ -47,7 +45,7 @@ describe('ErrorFallback', () => {
   });
 
   it('shows error message in development mode', () => {
-    process.env.NODE_ENV = 'development';
+    vi.stubEnv('NODE_ENV', 'development');
     const mockError = new Error('Sensitive Database Password');
     render(<ErrorFallback error={mockError} />);
     

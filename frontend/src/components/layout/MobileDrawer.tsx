@@ -37,7 +37,7 @@ export default function MobileDrawer({ open, setOpen }: MobileDrawerProps) {
   const activePointerIdRef = useRef<number | null>(null);
   const drawerWidth = 300; // Fixed drawer width in pixels
 
-  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const isActive = (href: string) => pathname === href || Boolean(pathname?.startsWith(`${href}/`));
 
   const getNavLabel = (label: string) => {
     const key = `nav.${label.toLowerCase()}`;

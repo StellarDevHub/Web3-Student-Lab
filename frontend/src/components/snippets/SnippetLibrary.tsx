@@ -18,6 +18,8 @@ import {
   TrendingUp,
   LayoutGrid,
   List,
+  History as HistoryIcon,
+  Lock as LockIcon,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -307,7 +309,7 @@ export const SnippetLibrary: React.FC = () => {
                           </div>
                           <div className="flex items-center gap-3 text-[10px] font-medium text-white/30">
                             <span className="flex items-center gap-1">
-                              <History className="h-3 w-3" /> {s.versionCount || 1}
+                              <HistoryIcon className="h-3 w-3" /> {s.versionCount || 1}
                             </span>
                             {s.isPublic && <Globe className="h-3 w-3 text-green-500/50" />}
                           </div>
@@ -324,12 +326,12 @@ export const SnippetLibrary: React.FC = () => {
                             ))}
                           </div>
                           <span className="flex min-w-[60px] items-center gap-1 text-[10px] font-medium text-white/30">
-                            <History className="h-3 w-3" /> {s.versionCount || 1}
+                            <HistoryIcon className="h-3 w-3" /> {s.versionCount || 1}
                           </span>
                           {s.isPublic ? (
                             <Globe className="h-4 w-4 text-green-500/50" />
                           ) : (
-                            <Lock className="h-4 w-4 text-white/10" />
+                            <LockIcon className="h-4 w-4 text-white/10" />
                           )}
                         </div>
                       )}

@@ -3,7 +3,7 @@
 import { useOptionalTheme } from '@/contexts/ThemeContext';
 import { applyHunks, type DiffHunk } from '@/lib/diff/diffUtils';
 import { HIGH_CONTRAST_DIFF_COLORS, THEME_COLORS, type ThemeName } from '@/lib/theme/themeColors';
-import type { Monaco, OnMount } from '@monaco-editor/react';
+import type { Monaco, DiffOnMount } from '@monaco-editor/react';
 import { Check, Columns2, GitCompareArrows, Rows3 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -350,7 +350,7 @@ export function DiffViewer({
     });
   }, [hunks, onApply]);
 
-  const handleEditorMount: OnMount = useCallback(
+  const handleEditorMount: DiffOnMount = useCallback(
     (_editor, monaco) => {
       monacoRef.current = monaco;
       applyDiffMonacoTheme(monaco, theme, isHighContrast);

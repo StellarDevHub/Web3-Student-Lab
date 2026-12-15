@@ -67,7 +67,7 @@ export function extractClientIp(request: NextRequest): string {
     : undefined;
   const realIp = request.headers.get('x-real-ip')?.trim();
 
-  return request.ip || firstForwardedIp || realIp || '127.0.0.1';
+  return firstForwardedIp || realIp || '127.0.0.1';
 }
 
 export function extractStudentId(request: NextRequest): string | null {

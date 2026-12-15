@@ -60,7 +60,8 @@ async function prove({ id, input, artifacts }: ZkProveRequest) {
 
   report('fft', stageStartProgress('fft'), 'Witness ready');
   const logger = {
-    debug: (message: string) => {
+    debug: (...args: unknown[]) => {
+      const message = String(args[0] ?? '');
       const checkpoint = classifyProverLog(message);
       if (checkpoint) report(checkpoint.stage, checkpoint.progress, message);
     },

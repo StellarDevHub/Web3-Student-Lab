@@ -58,6 +58,7 @@ export function CollaborativeCodingLab({
     requireVerifiedPeer,
   });
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
+  const [editorModel, setEditorModel] = useState<import('monaco-editor').editor.ITextModel | null>(null);
   const bindingRef = useRef<MonacoBinding | null>(null);
   const [output, setOutput] = useState('');
   const [runResult, setRunResult] = useState<string | null>(null);
@@ -83,21 +84,24 @@ export function CollaborativeCodingLab({
 
     // Bind the Monaco model to the shared Y.Text.
     const model = editor.getModel();
-    if (model) {
-      bindingRef.current?.destroy();
-      bindingRef.current = new MonacoBinding(
-        lab.codeText,
-        model,
-        new Set([editor]),
-        lab.doc.awareness,
-      );
-    }
+    setEditorModel(model);
 
     // Sync Monaco theme cursors are handled by the awareness provider; keep
     // the editor focused for low-latency typing.
     editor.focus();
     void monaco;
   };
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editorModel || !editor || !lab.awareness) return;
+    bindingRef.current?.destroy();
+    bindingRef.current = new MonacoBinding(lab.codeText, editorModel, new Set([editor]), lab.awareness);
+    return () => {
+      bindingRef.current?.destroy();
+      bindingRef.current = null;
+    };
+  }, [editorModel, lab.awareness, lab.codeText]);
 
   const handleRun = () => {
     // Synchronized execution broadcast: append the output into the shared
@@ -189,7 +193,16 @@ export function CollaborativeCodingLab({
         </div>
       )}
 
-      {lab.isDisconnected && !identityWarning && <ReconnectBanner />}
+      {lab.isDisconnected && !identityWarning && (
+        <ReconnectBanner
+          status="disconnected"
+          pendingUpdateCount={0}
+          hasConflict={false}
+          onReconnect={() => window.location.reload()}
+          onReviewConflict={() => undefined}
+          onDismissConflict={() => undefined}
+        />
+      )}
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_320px]">
         <div className="h-[480px] overflow-hidden rounded-lg border border-slate-700">

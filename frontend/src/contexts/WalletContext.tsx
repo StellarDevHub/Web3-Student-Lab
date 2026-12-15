@@ -25,6 +25,7 @@ export interface WalletProvider {
   icon: string;
   downloadUrl: string;
   description: string;
+  recommended?: boolean;
   isInstalled: () => boolean;
   connect: () => Promise<string>;
   disconnect: () => Promise<void>;

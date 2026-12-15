@@ -1,10 +1,8 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
-import { warmSocketWorker } from '@/hooks/useWebSocket';
+import type { ReactNode } from 'react';
 
-/** Starts the shared transport once per tab without opening a socket eagerly. */
+/** Keeps the root layout's client boundary without eagerly opening a socket. */
 export function SocketWorkerProvider({ children }: { children: ReactNode }) {
-  useEffect(() => { warmSocketWorker(); }, []);
   return children;
 }

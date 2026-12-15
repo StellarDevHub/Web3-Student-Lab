@@ -69,4 +69,5 @@ function handleCommand(port: MessagePort, command: WorkerCommand) {
     case 'unsubscribe': { const subscribers = subscriptions.get(command.channel); if (!subscribers) break; subscribers.delete(port); if (subscribers.size === 0) { subscriptions.delete(command.channel); sendRaw({ type: 'unsubscribe', channel: command.channel }); } break; }
   }
 }
-self.onconnect = (event: MessageEvent) => { const port = event.ports[0]; ports.add(port); port.onmessage = (message: MessageEvent<WorkerCommand>) => handleCommand(port, message.data); port.start(); post(port, { type: 'status', status }); };
+const sharedWorkerScope = globalThis as unknown as SharedWorkerGlobalScope;
+sharedWorkerScope.onconnect = (event: MessageEvent) => { const port = event.ports[0]; ports.add(port); port.onmessage = (message: MessageEvent<WorkerCommand>) => handleCommand(port, message.data); port.start(); post(port, { type: 'status', status }); };

@@ -43,13 +43,13 @@ export function BalanceViewer() {
   const deltaTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refreshBalances = useCallback(
-    async (server: Server, accountId: string, announceChanges: boolean) => {
+    async (server: Horizon.Server, accountId: string, announceChanges: boolean) => {
       try {
         const account = await server.loadAccount(accountId);
         const nextBalances = account.balances.map((balance) => {
           const isNative = balance.asset_type === 'native';
-          const code = isNative ? 'XLM' : balance.asset_code;
-          const issuer = isNative ? null : balance.asset_issuer;
+          const code = isNative ? 'XLM' : ('asset_code' in balance ? balance.asset_code : 'LP');
+          const issuer = isNative ? null : ('asset_issuer' in balance ? balance.asset_issuer : null);
           return {
             key: isNative ? 'native' : `${code}:${issuer}`,
             code,

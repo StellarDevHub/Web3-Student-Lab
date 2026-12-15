@@ -31,6 +31,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WebrtcProvider } from 'y-webrtc';
 import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
+import type { Awareness } from 'y-protocols/awareness';
 
 export interface CollaborativeCodingLabOptions {
   roomId: string;
@@ -49,6 +50,7 @@ export interface CollaborativeCodingLabOptions {
 
 export interface CollaborativeCodingLab {
   doc: Y.Doc;
+  awareness: Awareness | null;
   /** Shared Y.Text holding the code buffer. */
   codeText: Y.Text;
   /** Shared Y.Text holding the streamed execution output. */
@@ -78,6 +80,7 @@ export function useCollaborativeCodingLab(
   const [awarenessStates, setAwarenessStates] = useState<Map<number, unknown>>(new Map());
   const [isWebRtc, setIsWebRtc] = useState(true);
   const [isDisconnected, setIsDisconnected] = useState(true);
+  const [awareness, setAwareness] = useState<Awareness | null>(null);
 
   if (!docRef.current) {
     docRef.current = new Y.Doc();
@@ -108,11 +111,6 @@ export function useCollaborativeCodingLab(
     const room = `web3-student-lab:${roomId}`;
 
     // Set local awareness before providers connect so peers see us early.
-    doc.awareness.setLocalStateField('user', {
-      name: userName ?? userId,
-      color: `#${Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0')}`,
-    });
-
     // WebRTC P2P provider (primary transport), end-to-end encrypted when encryptionKey is set.
     const webrtc = new WebrtcProvider(room, doc, {
       signaling: [signalingUrl ?? 'wss://signaling.yjs.dev'],
@@ -120,6 +118,12 @@ export function useCollaborativeCodingLab(
       maxConns: 20 + Math.floor(Math.random() * 15),
     });
     webrtcRef.current = webrtc;
+    const roomAwareness = webrtc.awareness;
+    roomAwareness.setLocalStateField('user', {
+      name: userName ?? userId,
+      color: `#${Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0')}`,
+    });
+    setAwareness(roomAwareness);
 
     const webrtcConnected = () => {
       setIsWebRtc(true);
@@ -153,20 +157,22 @@ export function useCollaborativeCodingLab(
 
     // Awareness sync.
     const onAwarenessChange = () => {
-      setAwarenessStates(new Map(doc.awareness.getStates()));
+      setAwarenessStates(new Map(roomAwareness.getStates()));
     };
-    doc.awareness.on('change', onAwarenessChange);
+    roomAwareness.on('change', onAwarenessChange);
     onAwarenessChange();
 
     return () => {
-      doc.awareness.off('change', onAwarenessChange);
+      roomAwareness.off('change', onAwarenessChange);
       ws?.destroy();
       webrtc.destroy();
+      setAwareness(null);
     };
   }, [roomId, userId, userName, wsUrl, signalingUrl, doc, encryptionKey, requireVerifiedPeer]);
 
   return {
     doc,
+    awareness,
     codeText,
     executionLog,
     awarenessStates,

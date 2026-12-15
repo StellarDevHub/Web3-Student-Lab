@@ -27,7 +27,7 @@ const Web3OnboardingContext = createContext<Web3OnboardingContextType | null>(nu
 
 // react-joyride (+ floating-ui) is only fetched once a tour actually runs
 // (FE-076); it used to ship in every route's first-load JS via the root layout.
-const Joyride = dynamic(() => import('react-joyride').then((m) => m.Joyride), { ssr: false });
+const Joyride = dynamic(() => import('react-joyride').then((m) => m.default), { ssr: false });
 
 // Values of react-joyride's STATUS / EVENTS / ACTIONS constants, inlined so the
 // library is not needed until the tour renders.
@@ -171,7 +171,7 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
            return; // Wait for contract deploy
         }
         
-        const nextIndex = index + (action === ACTIONS.PREV ? -1 : 1);
+        const nextIndex = index + 1;
         setStepIndex(nextIndex);
         await saveStateToBackend({ currentStepIndex: nextIndex });
       } else if (action === ACTIONS.PREV) {

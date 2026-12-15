@@ -39,7 +39,7 @@ describe('buildVerifyCompletionArgs', () => {
 });
 
 describe('getZkVerifierContractId', () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => { vi.unstubAllEnvs(); });
 
   it('returns null when unset or malformed', () => {
     vi.stubEnv('NEXT_PUBLIC_ZK_VERIFIER_CONTRACT_ID', '');

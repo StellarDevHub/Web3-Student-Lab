@@ -69,7 +69,6 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({ roomId }) => {
 
       <div className="tldraw-dark h-full w-full flex-grow">
         <Tldraw
-          inferDarkMode
           onMount={handleMount}
           persistenceKey={`whiteboard-${roomId}`}
           className="h-full w-full"

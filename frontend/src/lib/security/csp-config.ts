@@ -291,9 +291,10 @@ export function sanitizeHtml(dirty: string): string {
 
   // Dynamic import to avoid SSR issues; DOMPurify is a dev/prod dependency.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const DOMPurify = require('dompurify') as typeof import('dompurify');
+  const DOMPurify = (require('dompurify') as { default?: { sanitize: (input: string, options?: object) => string }; sanitize?: (input: string, options?: object) => string });
+  const purifier = DOMPurify.default ?? DOMPurify;
 
-  return DOMPurify.sanitize(dirty, {
+  return purifier.sanitize!(dirty, {
     ALLOWED_TAGS: [
       // Block elements
       'p', 'div', 'section', 'article', 'blockquote', 'pre',
@@ -336,6 +337,7 @@ export function sanitizeHtml(dirty: string): string {
 export function sanitizeText(dirty: string): string {
   if (typeof window === 'undefined') return '';
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const DOMPurify = require('dompurify') as typeof import('dompurify');
-  return DOMPurify.sanitize(dirty, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] });
+  const DOMPurify = require('dompurify') as { default?: { sanitize: (input: string, options?: object) => string }; sanitize?: (input: string, options?: object) => string };
+  const purifier = DOMPurify.default ?? DOMPurify;
+  return purifier.sanitize!(dirty, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] });
 }

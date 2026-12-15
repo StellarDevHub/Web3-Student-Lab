@@ -3,7 +3,7 @@
 import { useAuth } from '@/contexts/AuthContext';
 import React, { useEffect, useState } from 'react';
 import type { Step } from 'react-joyride';
-import { Joyride, STATUS } from 'react-joyride';
+import Joyride, { STATUS } from 'react-joyride';
 
 const Onboarding: React.FC = () => {
   const { user } = useAuth();
@@ -30,7 +30,7 @@ const Onboarding: React.FC = () => {
         </div>
       ),
       placement: 'bottom',
-      skipBeacon: true,
+      disableBeacon: true,
     },
     {
       target: '#nav-modules',
@@ -106,23 +106,20 @@ const Onboarding: React.FC = () => {
       steps={steps}
       run={run}
       continuous
-      onEvent={handleEvent}
+      callback={handleEvent}
       locale={{
         last: 'FINISH',
         back: 'BACK',
         next: 'NEXT',
         skip: 'SKIP',
       }}
-      options={{
-        showProgress: true,
-        buttons: ['back', 'primary', 'skip'],
-        primaryColor: '#dc2626', // red-600
-        backgroundColor: '#09090b', // zinc-950
-        textColor: '#ffffff',
-        overlayColor: 'rgba(0, 0, 0, 0.75)',
-        zIndex: 1000,
-      }}
+      showProgress
+      showSkipButton
       styles={{
+        options: {
+          primaryColor: '#dc2626', backgroundColor: '#09090b', textColor: '#ffffff',
+          overlayColor: 'rgba(0, 0, 0, 0.75)', zIndex: 1000,
+        },
         tooltip: {
           backgroundColor: '#09090b',
           borderRadius: '8px',
@@ -130,7 +127,7 @@ const Onboarding: React.FC = () => {
           color: '#ffffff',
           padding: '20px',
         },
-        buttonPrimary: {
+        buttonNext: {
           backgroundColor: '#dc2626',
           borderRadius: '4px',
           color: '#fff',

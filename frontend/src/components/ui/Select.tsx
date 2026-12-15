@@ -3,7 +3,12 @@ import { cn } from '@/lib/utils';
 
 const SelectContext = React.createContext<any>({});
 
-const Select = ({ value, onValueChange, children, className, ...props }: any) => {
+interface SelectProps extends React.HTMLAttributes<HTMLDivElement> {
+  value?: string;
+  onValueChange?: (value: string) => void;
+}
+
+const Select = ({ value, onValueChange, children, className, ...props }: SelectProps) => {
   const [open, setOpen] = React.useState(false);
   return (
     <SelectContext.Provider value={{ value, onValueChange, open, setOpen }}>

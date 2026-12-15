@@ -166,7 +166,7 @@ export const QuadraticVoting = () => {
             animate={{ opacity: 1, y: 0 }}
             className="mb-8"
           >
-            <Alert variant="warning" className="border-amber-500/20 bg-amber-500/10 text-amber-200">
+            <Alert variant="destructive" className="border-amber-500/20 bg-amber-500/10 text-amber-200">
               <div className="flex items-center gap-3">
                 <ShieldCheck className="text-amber-400" />
                 <div>
@@ -398,8 +398,8 @@ export const QuadraticVoting = () => {
                         min={-10}
                         max={10}
                         step={1}
-                        value={[voteCount]}
-                        onValueChange={(val) => setVoteCount(val[0])}
+                        value={voteCount}
+                        onValueChange={setVoteCount}
                         className="py-4"
                       />
                       <div className="flex justify-between font-mono text-xs text-slate-600">

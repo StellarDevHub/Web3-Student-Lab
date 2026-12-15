@@ -56,7 +56,8 @@ export function useArrowNavigation(
     if (!container) return;
 
     const handler = (event: KeyboardEvent) => {
-      if (![KEYS.ARROW_UP, KEYS.ARROW_DOWN, KEYS.ARROW_LEFT, KEYS.ARROW_RIGHT].includes(event.key)) return;
+      const arrowKeys: string[] = [KEYS.ARROW_UP, KEYS.ARROW_DOWN, KEYS.ARROW_LEFT, KEYS.ARROW_RIGHT];
+      if (!arrowKeys.includes(event.key)) return;
 
       const target = event.target as HTMLElement;
       if (!container.contains(target)) return;
@@ -88,7 +89,7 @@ export function useTypeAhead({
   timeout = 800,
 }: TypeAheadOptions): void {
   const searchRef = useRef('');
-  const timerRef = useRef<ReturnType<typeof setTimeout>>();
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     const container = containerRef.current;

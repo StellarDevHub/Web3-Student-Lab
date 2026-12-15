@@ -14,7 +14,7 @@ import {
   type BatchOperationDraft,
   type BatchOperationDraft as Draft,
 } from '@/lib/batch-composer';
-import { buildTransactionXdr, NETWORKS, type OperationSpec } from '@/lib/xdr-inspector';
+import { buildTransactionXdr, NETWORKS, type OperationSpec, type TransactionSpec } from '@/lib/xdr-inspector';
 import { getPublicEnv } from '@/lib/env';
 
 const OPERATION_KINDS: BatchOperationDraft['type'][] = [
@@ -118,6 +118,12 @@ export default function BatchComposer({
       }
     }
 
+    if (!source || !sequenceNumber) {
+      setStatus('error');
+      setMessage('Connect a wallet and load its sequence before building a transaction.');
+      return;
+    }
+
     const spec: TransactionSpec = {
       sourceAccount: source,
       sequence: sequenceNumber,
@@ -127,7 +133,7 @@ export default function BatchComposer({
       timeoutSeconds: 180,
       operations: operations.map((op) => {
         const { id: _id, label: _label, ...rest } = op;
-        return rest;
+        return rest as OperationSpec;
       }),
     };
 

@@ -16,8 +16,10 @@ export default function CertificateNFTPage() {
   const [error, setError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationResult, setVerificationResult] = useState<{
-    verified: boolean;
-    hash?: string;
+    isValid: boolean;
+    certificate?: unknown;
+    onChainData?: unknown;
+    message?: string;
   } | null>(null);
   const [openBadgesUrl, setOpenBadgesUrl] = useState<string | null>(null);
   const [merkleCohortId, setMerkleCohortId] = useState('');

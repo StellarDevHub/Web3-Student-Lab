@@ -82,6 +82,8 @@ export interface Certificate {
   courseId: string;
   issuedAt: string;
   certificateHash?: string;
+  tokenId?: string;
+  revocationReason?: string;
   contractAddress?: string;
   network?: string;
   status: string;
@@ -836,7 +838,7 @@ export const api = apiClient;
 export interface ActivityEntry {
   date: string;
   count: number;
-  labs?: number;
+  labs?: string[];
 }
 
 export const activityAPI = {

@@ -51,7 +51,7 @@ export function computeQuorumState(nodes: QuorumNode[]): { agreed: Set<string>; 
   for (const node of healthy) {
     const satisfied = node.slices.length > 0 && node.slices.every((id) => healthyIds.has(id));
     if (satisfied) {
-      agred.add(node.id);
+      agreed.add(node.id);
     }
   }
 
@@ -164,7 +164,7 @@ export default function QuorumVisualizer({
 
   const nodeMap = useMemo(() => {
     const map = new Map<string, QuorumNode>();
-    for (const of nodes) map.set(o.id, o);
+    for (const node of nodes) map.set(node.id, node);
     return map;
   }, [nodes]);
 
@@ -257,7 +257,7 @@ export default function QuorumVisualizer({
               onPointerDown={(event) => handlePointerDown(event, node)}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
-              olPointerCancel={handlePointerUp}
+              onPointerCancel={handlePointerUp}
               aria-label={`${node.label} (${node.status})`}
               aria-pressed={node.status === 'healthy'}
               data-node-id={node.id}

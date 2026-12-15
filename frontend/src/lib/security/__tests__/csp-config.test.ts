@@ -29,7 +29,7 @@ describe('CSP Configuration', () => {
 
   describe('getProductionCSP', () => {
     it('should return production CSP with restrictive directives', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       process.env.NEXT_PUBLIC_API_URL = 'https://api.example.com';
       process.env.NEXT_PUBLIC_WS_URL = 'wss://api.example.com';
       process.env.NEXT_PUBLIC_FRONTEND_URL = 'https://example.com';
@@ -57,7 +57,7 @@ describe('CSP Configuration', () => {
     });
 
     it('should not include unsafe-eval in production', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       const config = getProductionCSP();
 
       const scriptSrc = config.directives['script-src'] || [];
@@ -74,7 +74,7 @@ describe('CSP Configuration', () => {
     });
 
     it('should have same directives as production but report-only', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       const productionConfig = getProductionCSP();
       const reportOnlyConfig = getReportOnlyCSP();
 
@@ -106,7 +106,7 @@ describe('CSP Configuration', () => {
 
   describe('getCSPConfig', () => {
     it('should return production CSP in production mode', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       process.env.NEXT_PUBLIC_CSP_REPORT_ONLY = 'false';
 
       const config = getCSPConfig();
@@ -116,7 +116,7 @@ describe('CSP Configuration', () => {
     });
 
     it('should return development CSP in development mode', () => {
-      process.env.NODE_ENV = 'development';
+      Object.assign(process.env, { NODE_ENV: 'development' });
       process.env.NEXT_PUBLIC_CSP_REPORT_ONLY = 'false';
 
       const config = getCSPConfig();
@@ -125,7 +125,7 @@ describe('CSP Configuration', () => {
     });
 
     it('should return report-only CSP when flag is set', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       process.env.NEXT_PUBLIC_CSP_REPORT_ONLY = 'true';
 
       const config = getCSPConfig();
@@ -212,14 +212,14 @@ describe('CSP Configuration', () => {
     });
 
     it('should include block-all-mixed-content in production', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       const config = getProductionCSP();
 
       expect(config.directives['block-all-mixed-content']).toEqual([]);
     });
 
     it('should include upgrade-insecure-requests in production', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       const config = getProductionCSP();
 
       expect(config.directives['upgrade-insecure-requests']).toEqual([]);

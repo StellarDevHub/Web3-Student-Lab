@@ -775,8 +775,8 @@ export default function NetworkLedgerStreamer() {
                       </span>
                     </div>
                     <Slider
-                      value={[emitSpeed]}
-                      onValueChange={([val]) => setEmitSpeed(val)}
+                      value={emitSpeed}
+                      onValueChange={setEmitSpeed}
                       min={1}
                       max={50}
                       step={1}
@@ -1098,8 +1098,8 @@ export default function NetworkLedgerStreamer() {
               <div className="space-y-2">
                 <Label>Time Window: {timeWindow} minutes</Label>
                 <Slider
-                  value={[timeWindow]}
-                  onValueChange={([val]) => setTimeWindow(val)}
+                  value={timeWindow}
+                  onValueChange={setTimeWindow}
                   max={60}
                   min={1}
                   step={1}

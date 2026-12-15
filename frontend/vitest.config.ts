@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   css: {
-    modules: { classNameStrategy: "non-scoped" },
+    modules: { generateScopedName: "[name]__[local]" },
     postcss: { plugins: [] },
   },
   test: {

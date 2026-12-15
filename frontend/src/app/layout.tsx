@@ -26,7 +26,6 @@ import { I18nProvider, type Locale, getDir } from '@/i18n';
 import { SocketWorkerProvider } from './providers';
 import type { Metadata, Viewport } from 'next';
 
-import { Inter, Outfit } from 'next/font/google';
 import { cookies, headers } from 'next/headers';
 import './globals.css';
 
@@ -80,21 +79,7 @@ async function resolveServerLocale(): Promise<{
   return { locale, dir, langTag: localeTagMap[locale] };
 }
 
-// Self-hosted at build time: no render-blocking Google Fonts stylesheet or
-// extra origin connections on the critical path (FE-050 / LCP).
-const inter = Inter({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  display: 'swap',
-  variable: '--font-inter',
-});
-
-const outfit = Outfit({
-  subsets: ['latin'],
-  weight: ['500', '700', '900'],
-  display: 'swap',
-  variable: '--font-outfit',
-});
+const fontVariables = 'font-sans-local';
 
 export const metadata: Metadata = {
   title: 'Web3 Student Lab',
@@ -121,7 +106,7 @@ export default async function RootLayout({
       dir={dir}
       suppressHydrationWarning
       data-scroll-behavior="smooth"
-      className={`${inter.variable} ${outfit.variable} overflow-x-hidden`}
+      className={`${fontVariables} overflow-x-hidden`}
     >
       {/* Render-blocking inline script: sets data-theme before paint to
       eliminate FOUC. Runs before React hydration. */}

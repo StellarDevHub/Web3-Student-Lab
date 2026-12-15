@@ -53,6 +53,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
           cache: "npm"
           cache-dependency-path: backend/package-lock.json
       - name: Install dependencies
@@ -151,21 +155,21 @@ jobs:
           node-version: "20"
       - name: Install dependencies
         working-directory: ./frontend
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: TypeScript typecheck
         working-directory: ./frontend
-        run: npm run typecheck
+        run: pnpm run typecheck
       - name: Build
         working-directory: ./frontend
-        run: npm run build
+        run: pnpm run build
       - name: Dependency audit (frontend)
         working-directory: ./frontend
         continue-on-error: true
-        run: npm audit --audit-level=high
+        run: pnpm audit --audit-level=high
       - name: Generate SBOM (frontend)
         working-directory: ./frontend
         continue-on-error: true
-        run: npm sbom --sbom-format spdx > sbom.frontend.json || true
+        run: pnpm sbom --sbom-format spdx > sbom.frontend.json || true
       - name: Upload frontend SBOM
         uses: actions/upload-artifact@v4
         with:

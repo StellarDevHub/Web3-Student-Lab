@@ -68,6 +68,7 @@ export class ResilientWebSocketClient {
       reconnectMaxDelay: DEFAULT_RECONNECT_MAX_DELAY,
       maxBufferSize: DEFAULT_MAX_BUFFER_SIZE,
       maxReconnectAttempts: Number.POSITIVE_INFINITY,
+      protocols: [],
       webSocketFactory: (url, protocols) => new WebSocket(url, protocols),
       ...options,
     };

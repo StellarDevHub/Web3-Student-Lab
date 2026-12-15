@@ -12,8 +12,8 @@ function GitHubCallbackContent() {
   const [message, setMessage] = useState('Completing GitHub login...');
 
   useEffect(() => {
-    const error = searchParams.get('error');
-    const ticket = searchParams.get('ticket');
+    const error = searchParams?.get('error');
+    const ticket = searchParams?.get('ticket');
 
     if (error) {
       setStatus('error');

@@ -155,7 +155,7 @@ impl HelloContract {
   const [provider] = useState(() => new CollaborationProvider('main-lab-session'));
   const [databaseManager] = useState(() => new DatabaseManager());
   const [syncManager] = useState(() => new SyncManager(databaseManager));
-  const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'offline' | 'error'>('idle');
+  const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'offline' | 'conflict' | 'error'>('idle');
   const [isOnline, setIsOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
   const [activeTab, setActiveTab] = useState<'editor' | 'output' | 'prsim' | 'disasm'>('editor');

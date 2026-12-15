@@ -1,3 +1,13 @@
+if (typeof window !== 'undefined') {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage });
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: window.sessionStorage });
+}
+
+if (typeof window !== 'undefined') {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage });
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: window.sessionStorage });
+}
+
 import { afterEach, beforeEach, vi } from 'vitest';
 
 interface Disposable {

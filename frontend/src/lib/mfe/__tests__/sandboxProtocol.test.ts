@@ -270,7 +270,7 @@ describe('sandboxProtocol - Outbound Message Builders & Sanitizers', () => {
       network: 'testnet',
       isConnected: true,
     });
-    expect((sanitized as Record<string, unknown>).secretKey).toBeUndefined();
-    expect((sanitized as Record<string, unknown>).signTransaction).toBeUndefined();
+    expect((sanitized as unknown as Record<string, unknown>).secretKey).toBeUndefined();
+    expect((sanitized as unknown as Record<string, unknown>).signTransaction).toBeUndefined();
   });
 });

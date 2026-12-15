@@ -15,7 +15,8 @@ function toSandboxNetwork(network: string): PublicWalletContext['network'] {
 }
 
 export default function MicrofrontendsPage() {
-  const { publicKey, network } = useWallet();
+  const { publicKey, activeNetwork } = useWallet();
+  const network = activeNetwork;
   const wallet = toPublicWalletContext({ network: toSandboxNetwork(network), publicKey });
 
   return (

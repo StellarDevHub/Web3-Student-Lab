@@ -132,7 +132,7 @@ export default function YieldCalculatorPage() {
         callbacks: {
           label: (context) => {
             const val = context.parsed.y;
-            return ` ${context.dataset.label}: $${val.toLocaleString(undefined, {
+            return ` ${context.dataset.label}: $${(val ?? 0).toLocaleString(undefined, {
               minimumFractionDigits: 2,
               maximumFractionDigits: 2,
             })}`;

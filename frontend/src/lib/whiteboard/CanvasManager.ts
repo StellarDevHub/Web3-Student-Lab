@@ -1,4 +1,4 @@
-import { Editor, TLShapeId } from 'tldraw';
+import { createShapeId, Editor, TLShapeId, toRichText } from 'tldraw';
 import type { CompactShapePayload } from './BinaryCodec';
 
 export interface CanvasSnapshotJSON {
@@ -114,7 +114,7 @@ export class CanvasManager {
   public addStellarAccount(x: number, y: number) {
     this.editor.createShapes([
       {
-        id: this.editor.generateShapeId(),
+        id: createShapeId(),
         type: 'geo',
         x,
         y,
@@ -122,7 +122,7 @@ export class CanvasManager {
           geo: 'ellipse',
           w: 180,
           h: 180,
-          text: 'Stellar Account',
+          richText: toRichText('Stellar Account'),
           color: 'orange',
           fill: 'semi',
         },
@@ -133,7 +133,7 @@ export class CanvasManager {
   public addSorobanContract(x: number, y: number) {
     this.editor.createShapes([
       {
-        id: this.editor.generateShapeId(),
+        id: createShapeId(),
         type: 'geo',
         x,
         y,
@@ -141,7 +141,7 @@ export class CanvasManager {
           geo: 'rectangle',
           w: 240,
           h: 160,
-          text: 'Soroban Contract',
+          richText: toRichText('Soroban Contract'),
           color: 'blue',
           fill: 'semi',
         },
@@ -152,7 +152,7 @@ export class CanvasManager {
   public addAsset(x: number, y: number) {
     this.editor.createShapes([
       {
-        id: this.editor.generateShapeId(),
+        id: createShapeId(),
         type: 'geo',
         x,
         y,
@@ -160,7 +160,7 @@ export class CanvasManager {
           geo: 'diamond',
           w: 180,
           h: 180,
-          text: 'Asset',
+          richText: toRichText('Asset'),
           color: 'green',
           fill: 'semi',
         },
@@ -171,7 +171,7 @@ export class CanvasManager {
   public addAnchor(x: number, y: number) {
     this.editor.createShapes([
       {
-        id: this.editor.generateShapeId(),
+        id: createShapeId(),
         type: 'geo',
         x,
         y,
@@ -179,7 +179,7 @@ export class CanvasManager {
           geo: 'rectangle',
           w: 260,
           h: 180,
-          text: 'Anchor (Fiat Bridge)',
+          richText: toRichText('Anchor (Fiat Bridge)'),
           color: 'grey',
           fill: 'pattern',
         },
@@ -190,7 +190,7 @@ export class CanvasManager {
   public addMultisig(x: number, y: number) {
     this.editor.createShapes([
       {
-        id: this.editor.generateShapeId(),
+        id: createShapeId(),
         type: 'geo',
         x,
         y,
@@ -198,7 +198,7 @@ export class CanvasManager {
           geo: 'rhombus',
           w: 200,
           h: 200,
-          text: 'Multisig (M-of-N)',
+          richText: toRichText('Multisig (M-of-N)'),
           color: 'red',
           fill: 'semi',
         },
@@ -209,7 +209,7 @@ export class CanvasManager {
   public addOracle(x: number, y: number) {
     this.editor.createShapes([
       {
-        id: this.editor.generateShapeId(),
+        id: createShapeId(),
         type: 'geo',
         x,
         y,
@@ -217,7 +217,7 @@ export class CanvasManager {
           geo: 'star',
           w: 200,
           h: 200,
-          text: 'Oracle (Price Feed)',
+          richText: toRichText('Oracle (Price Feed)'),
           color: 'violet',
           fill: 'semi',
         },
@@ -228,7 +228,7 @@ export class CanvasManager {
   public addStickyNote(x: number, y: number, text = 'Sticky Note') {
     this.editor.createShapes([
       {
-        id: this.editor.generateShapeId(),
+        id: createShapeId(),
         type: 'note',
         x,
         y,

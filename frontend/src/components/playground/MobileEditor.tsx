@@ -92,11 +92,11 @@ function getPrefersReducedMotion(): boolean {
 function isMobileDevice(): boolean {
   if (typeof window === 'undefined') return false;
   return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
-    (navigator.maxTouchPoints && navigator.maxTouchPoints > 1);
+    navigator.maxTouchPoints > 1;
 }
 
 function getVisualViewportHeight(): number {
-  if (typeof window === 'undefined') return window.innerHeight;
+  if (typeof window === 'undefined') return 0;
   return window.visualViewport?.height ?? window.innerHeight;
 }
 
@@ -242,7 +242,6 @@ export const MobileEditor: React.FC<MobileEditorProps> = ({
     if (!position) return;
 
     editorInstance.executeEdits('mobile-accessory', [{
-      identifier: { major: 1, minor: 1 },
       range: new (window as any).monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column),
       text: symbol,
       forceMoveMarkers: true,
@@ -264,7 +263,7 @@ export const MobileEditor: React.FC<MobileEditorProps> = ({
 
     const monaco = (window as any).monaco;
     if (monaco) {
-      const position = editorInstance.getPositionAt({ x, y });
+      const position = editorInstance.getTargetAtClientPoint(touch.clientX, touch.clientY)?.position;
       if (position) {
         editorInstance.setPosition(position);
       }
@@ -283,7 +282,7 @@ export const MobileEditor: React.FC<MobileEditorProps> = ({
 
     const monaco = (window as any).monaco;
     if (monaco) {
-      const position = editorInstance.getPositionAt({ x, y });
+      const position = editorInstance.getTargetAtClientPoint(touch.clientX, touch.clientY)?.position;
       if (position) {
         editorInstance.setPosition(position);
       }
@@ -528,7 +527,6 @@ export const MobileEditor: React.FC<MobileEditorProps> = ({
               scrollBeyondLastLine: false,
               smoothScrolling: !prefersReducedMotion,
               wordWrap: 'on',
-              touchEnabled: true,
               contextmenu: false,
             }}
           />

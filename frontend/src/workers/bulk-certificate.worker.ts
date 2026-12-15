@@ -374,7 +374,7 @@ self.onmessage = async (e: MessageEvent<WorkerStartPayload>) => {
     }
 
     const zipBytes = zip.generate();
-    const zipBlob = new Blob([zipBytes], { type: 'application/zip' });
+    const zipBlob = new Blob([new Uint8Array(zipBytes).buffer], { type: 'application/zip' });
     const durationMs = Date.now() - startTime;
 
     self.postMessage({

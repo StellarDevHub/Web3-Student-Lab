@@ -25,7 +25,7 @@ export const ANIMATION_TOKENS = {
     backOut: 'backOut',
     backInOut: 'backInOut',
     anticipate: 'anticipate',
-  },
+  } as const,
 
   // Standard transitions
   transitions: {
@@ -57,7 +57,7 @@ export const ANIMATION_TOKENS = {
       duration: 1.5,
       ease: 'linear',
     },
-  },
+  } as const,
 
   // Opacity values
   opacity: {

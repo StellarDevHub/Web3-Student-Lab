@@ -48,9 +48,9 @@ export function computeDiff(original: string, modified: string): {
     return { chunks: [], identical: true };
   }
 
-  const chars = dmp.diff_linesToChars(original, modified);
+  const chars = dmp.diff_linesToChars_(original, modified);
   const lineOps = dmp.diff_main(chars.chars1, chars.chars2, false);
-  dmp.diff_charsToLines(lineOps, chars.lineArray);
+  dmp.diff_charsToLines_(lineOps, chars.lineArray);
 
   const chunks: DiffChunk[] = [];
   let originalLine = 1;

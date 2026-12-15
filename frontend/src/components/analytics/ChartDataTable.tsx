@@ -6,9 +6,9 @@ export interface ColumnDef {
   format?: (value: unknown) => string;
 }
 
-interface ChartDataTableProps {
+interface ChartDataTableProps<T extends object> {
   columns: ColumnDef[];
-  data: Record<string, unknown>[];
+  data: T[];
   caption: string;
   id?: string;
 }
@@ -22,7 +22,7 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
-export function ChartDataTable({ columns, data, caption, id }: ChartDataTableProps) {
+export function ChartDataTable<T extends object>({ columns, data, caption, id }: ChartDataTableProps<T>) {
   if (data.length === 0) {
     return (
       <div className="rounded-lg border border-dashed border-white/10 p-4 text-center text-sm text-gray-500">
@@ -45,17 +45,20 @@ export function ChartDataTable({ columns, data, caption, id }: ChartDataTablePro
           </tr>
         </thead>
         <tbody>
-          {data.map((row, rowIndex) => (
+          {data.map((row, rowIndex) => {
+            const values = row as Record<string, unknown>;
+            return (
             <tr key={rowIndex} className="border-b border-white/5 transition-colors hover:bg-white/5">
               {columns.map((col) => (
                 <td key={col.key} className="px-3 py-2 text-gray-300 whitespace-nowrap">
                   {col.format
-                    ? (row[col.key] != null ? col.format(row[col.key]) : '')
-                    : formatValue(row[col.key])}
+                    ? (values[col.key] != null ? col.format(values[col.key]) : '')
+                    : formatValue(values[col.key])}
                 </td>
               ))}
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </div>

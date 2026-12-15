@@ -326,7 +326,6 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({ snippetId, onBack,
                   scrollBeyondLastLine: false,
                   automaticLayout: true,
                   padding: { top: 20 },
-                  backgroundColor: '#09090b',
                 }}
                 onMount={(editor, monaco) => {
                   monaco.editor.defineTheme('snippet-dark', {

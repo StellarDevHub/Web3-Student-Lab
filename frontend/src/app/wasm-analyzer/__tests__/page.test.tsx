@@ -46,7 +46,7 @@ describe('WasmAnalyzerPage Component', () => {
     render(<WasmAnalyzerPage />);
 
     const wasmBytes = createValidWasm();
-    const file = new File([wasmBytes], 'contract.wasm', { type: 'application/wasm' });
+    const file = new File([new Uint8Array(wasmBytes).buffer], 'contract.wasm', { type: 'application/wasm' });
 
     const dropZone = screen.getByText(/Drop \.wasm contract binary here or click to browse/i);
 

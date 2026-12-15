@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { forceCenter, forceLink, forceManyBody, forceSimulation, select } from 'd3';
+import type { SimulationNodeDatum } from 'd3-force';
 
-export interface NodeDatum {
+export interface NodeDatum extends SimulationNodeDatum {
   id: string;
   group: number;
 }
@@ -36,8 +37,8 @@ export default function NetworkGraph({ nodes, links, width = 680, height = 420 }
 
     const simulation = forceSimulation<NodeDatum>(nodes)
       .force('link', forceLink<NodeDatum, LinkDatum>(linkData).id((d) => d.id).distance(110).strength(0.2))
-      .force('charge', forceManyBody().strength(-180))
-      .force('center', forceCenter(width / 2, height / 2));
+      .force('charge', forceManyBody<NodeDatum>().strength(-180))
+      .force('center', forceCenter<NodeDatum>(width / 2, height / 2));
 
     simulation.on('tick', () => {
       setLayout(nodes.map((node) => ({ ...node, x: (node as any).x ?? width / 2, y: (node as any).y ?? height / 2 })));

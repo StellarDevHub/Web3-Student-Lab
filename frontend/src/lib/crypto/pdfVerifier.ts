@@ -1,3 +1,5 @@
+import { toArrayBuffer } from '../arrayBuffer';
+
 /**
  * Client-side PDF diploma verifier.
  *
@@ -155,7 +157,7 @@ function bytesToHex(bytes: Uint8Array): string {
  * edge/server runtimes).
  */
 async function sha256Hex(data: Uint8Array): Promise<string> {
-  const hashBuf = await crypto.subtle.digest('SHA-256', data);
+  const hashBuf = await crypto.subtle.digest('SHA-256', toArrayBuffer(data));
   return bytesToHex(new Uint8Array(hashBuf));
 }
 
@@ -174,12 +176,12 @@ async function verifyEd25519(
   try {
     const key = await crypto.subtle.importKey(
       'raw',
-      publicKeyBytes,
+      toArrayBuffer(publicKeyBytes),
       { name: 'Ed25519' },
       false,
       ['verify']
     );
-    return await crypto.subtle.verify({ name: 'Ed25519' }, key, signatureBytes, messageBytes);
+    return await crypto.subtle.verify({ name: 'Ed25519' }, key, toArrayBuffer(signatureBytes), toArrayBuffer(messageBytes));
   } catch {
     // Ed25519 is not available in this browser/runtime (old Safari / Node < 18).
     throw new Error('Ed25519 not supported in this environment');
@@ -396,7 +398,7 @@ export async function signContentHash(
   const pkcs8Bytes = decodeBase64url(privateKeyB64);
   const privateKey = await crypto.subtle.importKey(
     'pkcs8',
-    pkcs8Bytes,
+    toArrayBuffer(pkcs8Bytes),
     { name: 'Ed25519' },
     false,
     ['sign']

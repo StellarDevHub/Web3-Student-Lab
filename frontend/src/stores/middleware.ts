@@ -41,35 +41,26 @@ export interface HistoryState<T> {
 export const withHistory =
   <T>(
     config: StateCreator<T & HistoryState<T>>,
-    initialState: T
+    initialState: T,
   ): StateCreator<T & HistoryState<T>> =>
   (set, get, api) => {
-    return config(
-      (args) => {
-        const state = get();
-
-        if (typeof args === 'function') {
-          const newState = args(state);
-          set({
-            history: {
-              past: [...state.history.past, state.history.present],
-              present: newState,
-              future: [],
-            },
-          });
-        } else {
-          set({
-            history: {
-              past: [...state.history.past, state.history.present],
-              present: args,
-              future: [],
-            },
-          });
-        }
-      },
-      get,
-      api
-    );
+    const wrappedSet = ((update: T | Partial<T> | ((state: T & HistoryState<T>) => T | Partial<T>), replace?: boolean) => {
+      const state = get();
+      const next = typeof update === 'function'
+        ? (update as (state: T & HistoryState<T>) => T | Partial<T>)(state)
+        : update;
+      const historyState = {
+        ...(typeof next === 'object' && next !== null ? next : {}),
+        history: {
+          past: [...state.history.past, state.history.present],
+          present: { ...state, ...next, history: undefined } as T,
+          future: [],
+        },
+      } as Partial<T & HistoryState<T>>;
+      (set as (value: Partial<T & HistoryState<T>>) => void)(historyState);
+    }) as typeof set;
+    const wrappedGet = (() => ({ ...get(), history: { past: [], present: initialState, future: [] } })) as typeof get;
+    return config(wrappedSet, wrappedGet, api);
   };
 
 // Performance middleware for preventing unnecessary re-renders
@@ -96,26 +87,19 @@ export const withSelectors =
 // Persistence middleware with encryption for sensitive data
 export const securePersist = <T>(
   config: StateCreator<T>,
-  options: {
-    name: string;
-    encrypt?: boolean;
-    exclude?: (keyof T)[];
-  }
+  options: { name: string; encrypt?: boolean; exclude?: (keyof T)[] },
 ): StateCreator<T> => {
-  const { encrypt = false, exclude = [], ...persistOptions } = options;
-
+  const { encrypt = false, exclude = [], name } = options;
+  void encrypt;
   return persist(config, {
-    ...persistOptions,
-    serialize: (state) => {
-      if (exclude.length > 0) {
-        const filteredState = { ...state };
-        exclude.forEach((key) => delete filteredState[key]);
-        return JSON.stringify(filteredState);
-      }
-      return JSON.stringify(state);
+    name,
+    partialize: (state) => {
+      if (exclude.length === 0) return state;
+      const filtered = { ...state } as T;
+      exclude.forEach((key) => { delete filtered[key]; });
+      return filtered;
     },
-    deserialize: (str) => JSON.parse(str),
-  });
+  }) as unknown as StateCreator<T>;
 };
 
 // DevTools middleware for Redux DevTools integration

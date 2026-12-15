@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Columns2, CopyPlus, GitCompare, Loader2, Rows2 } from 'lucide-react';
 import { useDiffWorker } from '@/hooks/useDiffWorker';
 import type { DiffChunk } from '@/lib/diff/diffTypes';
+export type { DiffChunk } from '@/lib/diff/diffTypes';
 
 /**
  * InteractiveDiffViewer
