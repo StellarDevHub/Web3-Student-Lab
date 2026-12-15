@@ -1,24 +1,9 @@
 'use client';
 
 import React from 'react';
-import * as JoyrideModule from 'react-joyride';
-import type { CallBackProps, TooltipRenderProps } from 'react-joyride';
+import { Joyride, STATUS, ACTIONS, EVENTS, type EventData, type TooltipRenderProps } from 'react-joyride';
 import { CODE_TOUR_STEPS, CodeTourStep } from '@/constants/tourSteps';
 import { useTourProgress } from '@/hooks/useTourProgress';
-
-// Normalize CJS/ESM interop: react-joyride may expose its component either as a
-// default export or as a named export depending on the bundler / test transform.
-// Under React 19 an object-as-element is rejected, so resolve the real component.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const mod: any = JoyrideModule;
-const Joyride: React.ComponentType<any> =
-  (mod && mod.default && (mod.default.default ?? mod.default)) ?? mod.Joyride ?? mod;
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const JoyrideConstants: any = (mod && mod.STATUS ? mod : mod.default ?? mod);
-const STATUS = JoyrideConstants.STATUS;
-const ACTIONS = JoyrideConstants.ACTIONS;
-const EVENTS = JoyrideConstants.EVENTS;
 
 function GlassmorphismTooltip({
   continuous,
@@ -102,7 +87,7 @@ export function CodeTour() {
     return null;
   }
 
-  const handleJoyrideCallback = (data: CallBackProps) => {
+  const handleJoyrideCallback = (data: EventData) => {
     const { action, index, status, type } = data;
 
     if (([STATUS.FINISHED, STATUS.SKIPPED] as string[]).includes(status)) {
@@ -121,14 +106,12 @@ export function CodeTour() {
       stepIndex={stepIndex}
       continuous
       scrollToFirstStep
-      showProgress
-      showSkipButton
-      disableOverlayClose
-      callback={handleJoyrideCallback}
+      options={{ showProgress: true, buttons: ['back', 'primary', 'skip'], overlayClickAction: false }}
+      onEvent={handleJoyrideCallback}
       tooltipComponent={GlassmorphismTooltip}
       styles={{
-        options: {
-          arrowColor: '#0f172a',
+        arrow: {
+          color: '#0f172a',
           overlayColor: 'rgba(5, 8, 22, 0.75)',
           zIndex: 10000,
         },

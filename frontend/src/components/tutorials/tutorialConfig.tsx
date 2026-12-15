@@ -17,9 +17,6 @@ const commonStyles = {
     color: '#ffffff',
     padding: '20px',
   },
-  tooltipContainer: {
-    textAlign: 'left' as const,
-  },
   buttonPrimary: {
     backgroundColor: '#dc2626',
     borderRadius: '4px',
@@ -332,14 +329,6 @@ export function getTutorial(id: TutorialId): TutorialDefinition {
 
 export function getTutorialStyles() {
   return {
-    options: {
-      primaryColor: '#dc2626',
-      backgroundColor: '#09090b',
-      textColor: '#ffffff',
-      arrowColor: '#09090b',
-      overlayColor: 'rgba(0, 0, 0, 0.75)',
-      zIndex: 1000,
-    },
     ...commonStyles,
   };
 }

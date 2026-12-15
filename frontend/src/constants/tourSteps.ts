@@ -9,7 +9,7 @@ export const CODE_TOUR_STEPS: CodeTourStep[] = [
   {
     target: 'body',
     placement: 'center',
-    disableBeacon: true,
+    skipBeacon: true,
     title: 'Welcome to Web3 Student Lab!',
     badge: 'Step 1 of 5',
     content:
@@ -18,7 +18,7 @@ export const CODE_TOUR_STEPS: CodeTourStep[] = [
   {
     target: '#curriculum-panel, [data-tour="curriculum"], aside',
     placement: 'right',
-    disableBeacon: true,
+    skipBeacon: true,
     title: 'Curriculum & Theory',
     badge: 'Step 2 of 5',
     content:
@@ -27,7 +27,7 @@ export const CODE_TOUR_STEPS: CodeTourStep[] = [
   {
     target: '#monaco-editor, [data-tour="editor"], .monaco-editor, main',
     placement: 'bottom',
-    disableBeacon: true,
+    skipBeacon: true,
     title: 'Monaco Rust Editor',
     badge: 'Step 3 of 5',
     content:
@@ -36,7 +36,7 @@ export const CODE_TOUR_STEPS: CodeTourStep[] = [
   {
     target: '#test-output, [data-tour="test-output"], [data-tour="terminal"], footer',
     placement: 'top',
-    disableBeacon: true,
+    skipBeacon: true,
     title: 'Automated Test Output',
     badge: 'Step 4 of 5',
     content:
@@ -45,7 +45,7 @@ export const CODE_TOUR_STEPS: CodeTourStep[] = [
   {
     target: '#wallet-button, [data-tour="wallet"], [aria-label*="wallet"], header',
     placement: 'bottom',
-    disableBeacon: true,
+    skipBeacon: true,
     title: 'Stellar Wallet & Testnet Verification',
     badge: 'Step 5 of 5',
     content:
