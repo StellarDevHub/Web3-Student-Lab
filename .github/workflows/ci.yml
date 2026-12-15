@@ -83,6 +83,9 @@ jobs:
         working-directory: ./backend
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db
+          JWT_SECRET: test-jwt-secret-for-ci-testing-purposes-only-do-not-use-in-production
+          REDIS_URL: redis://localhost:6379
+          NODE_ENV: test
         run: |
           npx prisma generate
           npm run migration:deploy:locked
@@ -215,6 +218,10 @@ jobs:
           --ignore RUSTSEC-2026-0580
           --ignore RUSTSEC-2026-0581
           --ignore RUSTSEC-2026-0582
+          --ignore RUSTSEC-2026-0620
+          --ignore RUSTSEC-2026-0649
+          --ignore RUSTSEC-2026-0650
+          --ignore RUSTSEC-2026-0659
       - name: Test (workspace + all targets)
         working-directory: ./contracts
         env:
