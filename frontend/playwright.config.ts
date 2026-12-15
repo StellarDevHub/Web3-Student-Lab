@@ -28,7 +28,7 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
   webServer: {
-    command: `pnpm build && npx next start -p ${port}`,
+    command: `npm run build && npx next start -p ${port}`,
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,
