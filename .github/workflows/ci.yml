@@ -149,27 +149,23 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
       - name: Install dependencies
         working-directory: ./frontend
-        run: pnpm install --frozen-lockfile
+        run: npm ci
       - name: TypeScript typecheck
         working-directory: ./frontend
-        run: pnpm run typecheck
+        run: npm run typecheck
       - name: Build
         working-directory: ./frontend
-        run: pnpm run build
+        run: npm run build
       - name: Dependency audit (frontend)
         working-directory: ./frontend
         continue-on-error: true
-        run: pnpm audit --audit-level=high
+        run: npm audit --audit-level=high
       - name: Generate SBOM (frontend)
         working-directory: ./frontend
         continue-on-error: true
-        run: pnpm sbom --sbom-format spdx > sbom.frontend.json || true
+        run: npm sbom --sbom-format spdx > sbom.frontend.json || true
       - name: Upload frontend SBOM
         uses: actions/upload-artifact@v4
         with:

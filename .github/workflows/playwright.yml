@@ -21,20 +21,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v3
-        with:
-          version: 10.33.0
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'pnpm'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
         working-directory: ./frontend
-        run: pnpm install --no-frozen-lockfile
+        run: npm ci
 
       - name: Install Playwright Browsers with Dependencies
         working-directory: ./frontend
@@ -44,7 +40,7 @@ jobs:
         working-directory: ./frontend
         env:
           CI: 'true'
-        run: pnpm test:e2e
+        run: npm run test:e2e
 
       - name: Upload Playwright Report & Trace Artifacts on Failure
         if: failure()
