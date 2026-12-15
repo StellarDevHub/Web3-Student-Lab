@@ -115,7 +115,7 @@ jobs:
           NODE_ENV: test
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db
           REDIS_URL: redis://localhost:6379
-          JWT_SECRET: test-jwt-secret
+          JWT_SECRET: test-jwt-secret-for-ci-testing-purposes-only-do-not-use-in-production
           GITHUB_CLIENT_ID: test-github-client-id
           GITHUB_CLIENT_SECRET: test-github-client-secret
           GITHUB_REDIRECT_URI: http://localhost:8080/api/v1/oauth/github/callback

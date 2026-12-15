@@ -70,7 +70,7 @@ jobs:
           NODE_ENV: test
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db
           REDIS_URL: redis://localhost:6379
-          JWT_SECRET: test-jwt-secret
+          JWT_SECRET: test-jwt-secret-for-ci-testing-purposes-only-do-not-use-in-production
           WEBHOOK_RECEIVER_URL: http://localhost:9000
         run: |
           npm run test -- --testPathPattern="webhooks" || true
@@ -80,7 +80,7 @@ jobs:
           NODE_ENV: test
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db
           REDIS_URL: redis://localhost:6379
-          JWT_SECRET: test-jwt-secret
+          JWT_SECRET: test-jwt-secret-for-ci-testing-purposes-only-do-not-use-in-production
           WEBHOOK_RECEIVER_URL: http://localhost:9000
         run: |
           npm run test -- --testPathPattern="webhooks-osct" || true
