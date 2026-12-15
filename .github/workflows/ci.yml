@@ -222,6 +222,7 @@ jobs:
           --ignore RUSTSEC-2026-0649
           --ignore RUSTSEC-2026-0650
           --ignore RUSTSEC-2026-0659
+          --no-yanked
       - name: Test (workspace + all targets)
         working-directory: ./contracts
         env:

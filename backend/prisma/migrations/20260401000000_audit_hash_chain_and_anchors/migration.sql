@@ -1,10 +1,15 @@
--- AlterTable
-ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "prevHash" TEXT;
-ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "hash" TEXT;
-
--- CreateIndex
-CREATE INDEX IF NOT EXISTS "audit_logs_createdAt_idx" ON "audit_logs"("createdAt");
-CREATE INDEX IF NOT EXISTS "audit_logs_hash_idx" ON "audit_logs"("hash");
+-- This migration sorts before the initial schema migration. On a fresh
+-- database audit_logs does not exist yet; the later schema alignment
+-- migration adds these columns and indexes after the table is created.
+DO $$
+BEGIN
+    IF to_regclass('public.audit_logs') IS NOT NULL THEN
+        ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "prevHash" TEXT;
+        ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "hash" TEXT;
+        CREATE INDEX IF NOT EXISTS "audit_logs_createdAt_idx" ON "audit_logs"("createdAt");
+        CREATE INDEX IF NOT EXISTS "audit_logs_hash_idx" ON "audit_logs"("hash");
+    END IF;
+END $$;
 
 -- CreateTable
 CREATE TABLE IF NOT EXISTS "merkle_anchors" (

@@ -1,6 +1,10 @@
 
 -- AlterTable
 ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "workspaceId" TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "prevHash" TEXT;
+ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "hash" TEXT;
+CREATE INDEX IF NOT EXISTS "audit_logs_createdAt_idx" ON "audit_logs"("createdAt");
+CREATE INDEX IF NOT EXISTS "audit_logs_hash_idx" ON "audit_logs"("hash");
 
 -- AlterTable
 ALTER TABLE "canvases" ADD COLUMN IF NOT EXISTS "workspaceId" TEXT NOT NULL DEFAULT 'default';
