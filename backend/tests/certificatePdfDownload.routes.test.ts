@@ -37,7 +37,9 @@ describe('Signed certificate PDF download', () => {
   });
 
   it('returns the PDF with signature, key, ID and digest headers', async () => {
-    const response = await request(app).get('/api/v1/certificates/cert-be072-route/download.pdf');
+    const response = await request(app)
+      .get('/api/v1/certificates/cert-be072-route/download.pdf')
+      .set('x-workspace-id', 'test-workspace');
 
     expect(response.status).toBe(200);
     expect(response.headers['content-type']).toMatch(/pdf/);

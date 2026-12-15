@@ -24,6 +24,16 @@ jest.mock('../src/utils/logger.js', () => ({
   getCorrelationId: jest.fn().mockReturnValue('test-correlation-id'),
 }));
 
+jest.mock('../src/lib/cache/multiTierCache.js', () => ({
+  __esModule: true,
+  multiTierCache: {
+    getOrLoad: (_key: string, loader: () => Promise<unknown>) => loader(),
+  },
+  default: {
+    getOrLoad: (_key: string, loader: () => Promise<unknown>) => loader(),
+  },
+}));
+
 const baseCertificate = {
   id: 'cert-1',
   tokenId: 'token-1',

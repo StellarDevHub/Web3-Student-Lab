@@ -91,7 +91,12 @@ describe('QueueManager (BE-006)', () => {
 
   it('enqueues with the retry policy and attributes the job to the user', async () => {
     const { manager, queues } = build();
-    const job = await manager.enqueue(QUEUE_NAMES.IPFS_PINNING, 'pin', { cid: 'bafy' }, { userId: 'u1' });
+    const job = await manager.enqueue(
+      QUEUE_NAMES.IPFS_PINNING,
+      'pin',
+      { cid: 'bafy' },
+      { userId: 'u1' }
+    );
 
     const stored = queues.get(QUEUE_NAMES.IPFS_PINNING)!.jobs.get(String(job.id));
     expect(stored.data).toEqual({ cid: 'bafy', userId: 'u1' });
@@ -106,12 +111,16 @@ describe('QueueManager (BE-006)', () => {
     for (let i = 0; i < max; i++) {
       await manager.assertWithinUserRateLimit(QUEUE_NAMES.TX_MINTING, 'alice', now);
     }
-    await expect(manager.assertWithinUserRateLimit(QUEUE_NAMES.TX_MINTING, 'alice', now)).rejects.toBeInstanceOf(
-      QueueRateLimitError
-    );
+    await expect(
+      manager.assertWithinUserRateLimit(QUEUE_NAMES.TX_MINTING, 'alice', now)
+    ).rejects.toBeInstanceOf(QueueRateLimitError);
     // Other users and other queues are unaffected.
-    await expect(manager.assertWithinUserRateLimit(QUEUE_NAMES.TX_MINTING, 'bob', now)).resolves.toBeUndefined();
-    await expect(manager.assertWithinUserRateLimit(QUEUE_NAMES.IPFS_PINNING, 'alice', now)).resolves.toBeUndefined();
+    await expect(
+      manager.assertWithinUserRateLimit(QUEUE_NAMES.TX_MINTING, 'bob', now)
+    ).resolves.toBeUndefined();
+    await expect(
+      manager.assertWithinUserRateLimit(QUEUE_NAMES.IPFS_PINNING, 'alice', now)
+    ).resolves.toBeUndefined();
     // A new window resets the quota.
     await expect(
       manager.assertWithinUserRateLimit(QUEUE_NAMES.TX_MINTING, 'alice', now + 60_000)
@@ -122,8 +131,11 @@ describe('QueueManager (BE-006)', () => {
     const { manager } = build();
     const now = 1_700_000_010_000;
     const { max } = manager.definitions[QUEUE_NAMES.TX_MINTING].userRateLimit;
-    for (let i = 0; i < max; i++) await manager.assertWithinUserRateLimit(QUEUE_NAMES.TX_MINTING, 'carol', now);
-    const err = await manager.assertWithinUserRateLimit(QUEUE_NAMES.TX_MINTING, 'carol', now).catch((e) => e);
+    for (let i = 0; i < max; i++)
+      await manager.assertWithinUserRateLimit(QUEUE_NAMES.TX_MINTING, 'carol', now);
+    const err = await manager
+      .assertWithinUserRateLimit(QUEUE_NAMES.TX_MINTING, 'carol', now)
+      .catch((e) => e);
     expect(err).toBeInstanceOf(QueueRateLimitError);
     expect(err.retryAfterMs).toBeGreaterThan(0);
     expect(err.retryAfterMs).toBeLessThanOrEqual(60_000);
@@ -176,7 +188,11 @@ describe('DlqProcessor (BE-006)', () => {
 
   it('dead-letters exhausted jobs with full context and raises an alert', async () => {
     const { processor, dlq, alerts } = setup();
-    const moved = await processor.handleFailure(QUEUE_NAMES.IPFS_PINNING, failedJob(), new Error('boom'));
+    const moved = await processor.handleFailure(
+      QUEUE_NAMES.IPFS_PINNING,
+      failedJob(),
+      new Error('boom')
+    );
 
     expect(moved).toBe(true);
     const entry = await processor.get('ipfs-pinning--job-1');
@@ -190,7 +206,9 @@ describe('DlqProcessor (BE-006)', () => {
       userId: 'u1',
     });
     expect(dlq.jobs.size).toBe(1);
-    expect(alerts).toEqual([expect.objectContaining({ kind: 'job-dead-lettered', queue: QUEUE_NAMES.IPFS_PINNING })]);
+    expect(alerts).toEqual([
+      expect.objectContaining({ kind: 'job-dead-lettered', queue: QUEUE_NAMES.IPFS_PINNING }),
+    ]);
   });
 
   it('treats UnrecoverableError as terminal even with attempts remaining', () => {
@@ -219,7 +237,11 @@ describe('DlqProcessor (BE-006)', () => {
     expect(result).toMatchObject({ sourceQueue: QUEUE_NAMES.IPFS_PINNING });
     expect(dlq.jobs.size).toBe(0);
     const [replayed] = [...source.jobs.values()];
-    expect(replayed).toMatchObject({ name: 'pin', data: { cid: 'bafy', userId: 'u1' }, opts: { attempts: 6 } });
+    expect(replayed).toMatchObject({
+      name: 'pin',
+      data: { cid: 'bafy', userId: 'u1' },
+      opts: { attempts: 6 },
+    });
   });
 
   it('returns null when replaying or inspecting an unknown id', async () => {
@@ -283,7 +305,8 @@ describe('QueueManager + BullMQ integration (real Redis)', () => {
     // Swap in a DLQ processor whose alerts we can observe.
     (manager as any).dlqProcessor = new DlqProcessor({
       queue: dlqQueue,
-      resolveSourceQueue: (name) => (manager.isManagedQueue(name) ? manager.getQueue(name) : undefined),
+      resolveSourceQueue: (name) =>
+        manager.isManagedQueue(name) ? manager.getQueue(name) : undefined,
       alert: (a) => {
         alerts.push(a);
       },
@@ -293,7 +316,10 @@ describe('QueueManager + BullMQ integration (real Redis)', () => {
   afterAll(async () => {
     if (!redisAvailable) return;
     for (const name of [...Object.values(QUEUE_NAMES), 'dead-letter'] as const) {
-      await manager.getQueue(name as any).obliterate({ force: true }).catch(() => undefined);
+      await manager
+        .getQueue(name as any)
+        .obliterate({ force: true })
+        .catch(() => undefined);
     }
     await manager.close();
   });
@@ -314,12 +340,21 @@ describe('QueueManager + BullMQ integration (real Redis)', () => {
     }
 
     let attempts = 0;
-    const worker = manager.createWorker(QUEUE_NAMES.IPFS_PINNING, async () => {
-      attempts++;
-      throw new Error('IPFS gateway unavailable');
-    });
+    const worker = manager.createWorker(
+      QUEUE_NAMES.IPFS_PINNING,
+      async () => {
+        attempts++;
+        throw new Error('IPFS gateway unavailable');
+      },
+      { settings: { backoffStrategy: () => 5 } }
+    );
 
-    await manager.enqueue(QUEUE_NAMES.IPFS_PINNING, 'pin', { cid: 'bafy-int' }, { userId: 'int-user' });
+    await manager.enqueue(
+      QUEUE_NAMES.IPFS_PINNING,
+      'pin',
+      { cid: 'bafy-int' },
+      { userId: 'int-user' }
+    );
     await waitFor(async () => (await manager.dlq.depth()) === 1);
 
     expect(attempts).toBe(MAX_RETRIES + 1);
@@ -336,9 +371,11 @@ describe('QueueManager + BullMQ integration (real Redis)', () => {
     const replayed = await manager.dlq.replay(entries[0]!.id);
     expect(replayed).not.toBeNull();
     expect(await manager.dlq.depth()).toBe(0);
-    const requeued = await manager.getQueue(QUEUE_NAMES.IPFS_PINNING).getJob(replayed!.replayedJobId);
+    const requeued = await manager
+      .getQueue(QUEUE_NAMES.IPFS_PINNING)
+      .getJob(replayed!.replayedJobId);
     expect(requeued?.data).toMatchObject({ cid: 'bafy-int' });
-  });
+  }, 15000);
 
   it('dead-letters UnrecoverableError failures after a single attempt', async () => {
     if (!redisAvailable) return;
@@ -349,10 +386,15 @@ describe('QueueManager + BullMQ integration (real Redis)', () => {
       throw new UnrecoverableError('invalid recipient');
     });
     await manager.enqueue(QUEUE_NAMES.EMAIL_NOTIFICATIONS, 'send', { to: 'nobody' });
-    await waitFor(async () => (await manager.dlq.list({ sourceQueue: QUEUE_NAMES.EMAIL_NOTIFICATIONS })).total === 1);
+    await waitFor(
+      async () =>
+        (await manager.dlq.list({ sourceQueue: QUEUE_NAMES.EMAIL_NOTIFICATIONS })).total === 1
+    );
     expect(attempts).toBe(1);
     await worker.close();
 
-    await expect(manager.dlq.purgeAll(QUEUE_NAMES.EMAIL_NOTIFICATIONS)).resolves.toEqual({ purged: 1 });
+    await expect(manager.dlq.purgeAll(QUEUE_NAMES.EMAIL_NOTIFICATIONS)).resolves.toEqual({
+      purged: 1,
+    });
   });
 });

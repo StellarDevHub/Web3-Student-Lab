@@ -4,7 +4,7 @@ import {
   computeMerkleRoot,
   generateMerkleProof,
   verifyMerkleProof,
-  anchorDailyAuditLogs,
+  runAnchorMerkleRootJob,
 } from '../src/jobs/anchorMerkleRootJob.js';
 import { verifyAuditChain } from '../src/scripts/verifyAuditChain.js';
 import prisma from '../src/db/index.js';
@@ -124,22 +124,26 @@ describe('Audit Log Cryptographic Hash-Chain & Merkle Anchoring', () => {
       // Even count (2 leaves)
       const expectedRoot2 = crypto
         .createHash('sha256')
-        .update(l1 + l2)
+        .update(Buffer.from(l1, 'hex'))
+        .update(Buffer.from(l2, 'hex'))
         .digest('hex');
       expect(computeMerkleRoot([l1, l2])).toBe(expectedRoot2);
 
       // Odd count (3 leaves: l3 duplicated to make even pair)
       const parent1 = crypto
         .createHash('sha256')
-        .update(l1 + l2)
+        .update(Buffer.from(l1, 'hex'))
+        .update(Buffer.from(l2, 'hex'))
         .digest('hex');
       const parent2 = crypto
         .createHash('sha256')
-        .update(l3 + l3)
+        .update(Buffer.from(l3, 'hex'))
+        .update(Buffer.from(l3, 'hex'))
         .digest('hex');
       const expectedRoot3 = crypto
         .createHash('sha256')
-        .update(parent1 + parent2)
+        .update(Buffer.from(parent1, 'hex'))
+        .update(Buffer.from(parent2, 'hex'))
         .digest('hex');
       expect(computeMerkleRoot([l1, l2, l3])).toBe(expectedRoot3);
     });
@@ -369,7 +373,7 @@ describe('Audit Log Cryptographic Hash-Chain & Merkle Anchoring', () => {
   });
 
   describe('4. Daily Merkle Anchoring Job', () => {
-    it('anchors daily audit logs and creates a verifiable MerkleAnchor record', async () => {
+    it('anchors a verified audit-chain range with the computed Merkle root', async () => {
       const logs = [
         {
           id: 'log-1',
@@ -384,25 +388,50 @@ describe('Audit Log Cryptographic Hash-Chain & Merkle Anchoring', () => {
       ];
 
       const expectedRoot = computeMerkleRoot(logs.map((l) => l.hash));
+      const pendingAnchor = {
+        id: 'anchor-new',
+        fromSequence: 1n,
+        toSequence: 2n,
+        entryCount: 2,
+        merkleRoot: expectedRoot,
+        headHash: logs[1]!.hash,
+        network: 'testnet',
+        txHash: null,
+        status: 'pending' as const,
+        error: null,
+        createdAt: new Date(),
+        anchoredAt: null,
+      };
+      const service = {
+        verifyChain: jest.fn().mockResolvedValue({ valid: true }),
+        computeRangeRoot: jest.fn().mockResolvedValue({ root: expectedRoot, count: 2 }),
+      };
+      const store = {
+        getHead: jest.fn().mockResolvedValue({ sequence: 2n, entryHash: logs[1]!.hash }),
+        getLatestAnchor: jest.fn().mockResolvedValue(null),
+        createAnchor: jest.fn().mockResolvedValue(pendingAnchor),
+        updateAnchor: jest
+          .fn()
+          .mockImplementation(async (_id, patch) => ({ ...pendingAnchor, ...patch })),
+      };
+      const submitter = {
+        network: 'testnet',
+        submit: jest.fn().mockResolvedValue('stellar-tx-hash'),
+        fetchPublishedRoot: jest.fn().mockResolvedValue(expectedRoot),
+      };
 
-      (prisma.auditLog.findMany as jest.Mock).mockResolvedValue(logs);
-      (prisma.merkleAnchor.findFirst as jest.Mock).mockResolvedValue(null);
-      (prisma.merkleAnchor.create as jest.Mock).mockImplementation(
-        async ({ data }: { data: Record<string, unknown> }) => ({
-          id: 'anchor-new',
-          ...data,
-        })
-      );
-
-      const anchor = await anchorDailyAuditLogs({
-        periodStart: new Date('2026-04-01T00:00:00Z'),
-        periodEnd: new Date('2026-04-01T23:59:59Z'),
+      const result = await runAnchorMerkleRootJob({
+        service: service as any,
+        store: store as any,
+        submitter,
       });
 
-      expect(anchor.merkleRoot).toBe(expectedRoot);
-      expect(anchor.transactionHash).toMatch(/^0x[0-9a-f]{64}$/);
-      expect(anchor.logCount).toBe(2);
-      expect(prisma.merkleAnchor.create).toHaveBeenCalled();
+      expect(result.status).toBe('anchored');
+      expect(result.status === 'anchored' && result.anchor.merkleRoot).toBe(expectedRoot);
+      expect(result.status === 'anchored' && result.anchor.txHash).toBe('stellar-tx-hash');
+      expect(store.createAnchor).toHaveBeenCalledWith(
+        expect.objectContaining({ merkleRoot: expectedRoot, entryCount: 2 })
+      );
     });
   });
 });

@@ -19,13 +19,73 @@
  *   STELLAR_HORIZON_URL / STELLAR_NETWORK ('public' | 'testnet')
  */
 
-import { BASE_FEE, Horizon, Keypair, Memo, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
-import { auditChainStore, type AuditAnchorRecord, type AuditChainStore } from '../db/auditChainStore.js';
+import {
+  BASE_FEE,
+  Horizon,
+  Keypair,
+  Memo,
+  Networks,
+  Operation,
+  TransactionBuilder,
+} from '@stellar/stellar-sdk';
+import { createHash } from 'crypto';
+import {
+  auditChainStore,
+  type AuditAnchorRecord,
+  type AuditChainStore,
+} from '../db/auditChainStore.js';
 import {
   tamperEvidentAuditService,
   type TamperEvidentAuditService,
 } from '../services/tamperEvidentAuditService.js';
 import logger from '../utils/logger.js';
+
+export { computeMerkleRoot } from '../services/tamperEvidentAuditService.js';
+
+export interface MerkleProofStep {
+  hash: string;
+  position: 'left' | 'right';
+}
+
+export function generateMerkleProof(leaves: string[], leafIndex: number): MerkleProofStep[] {
+  if (!Number.isInteger(leafIndex) || leafIndex < 0 || leafIndex >= leaves.length) {
+    throw new RangeError('Merkle leaf index is out of range');
+  }
+
+  const proof: MerkleProofStep[] = [];
+  let index = leafIndex;
+  let level = leaves.map((leaf) => Buffer.from(leaf, 'hex'));
+  while (level.length > 1) {
+    const siblingIndex = index ^ 1;
+    const sibling = level[siblingIndex] ?? level[index]!;
+    proof.push({
+      hash: sibling.toString('hex'),
+      position: siblingIndex < index ? 'left' : 'right',
+    });
+
+    const next: typeof level = [];
+    for (let i = 0; i < level.length; i += 2) {
+      const left = level[i]!;
+      const right = level[i + 1] ?? left;
+      next.push(createHash('sha256').update(left).update(right).digest());
+    }
+    index = Math.floor(index / 2);
+    level = next;
+  }
+  return proof;
+}
+
+export function verifyMerkleProof(leaf: string, proof: MerkleProofStep[], root: string): boolean {
+  let hash = Buffer.from(leaf, 'hex');
+  for (const step of proof) {
+    const sibling = Buffer.from(step.hash, 'hex');
+    hash =
+      step.position === 'left'
+        ? createHash('sha256').update(sibling).update(hash).digest()
+        : createHash('sha256').update(hash).update(sibling).digest();
+  }
+  return hash.toString('hex') === root;
+}
 
 export const ANCHOR_DATA_KEY = 'w3sl_audit_root';
 
@@ -43,8 +103,10 @@ export class StellarAnchorSubmitter implements AnchorSubmitter {
   private readonly passphrase: string;
 
   constructor(
-    private readonly secret = process.env.AUDIT_ANCHOR_SECRET || process.env.STELLAR_ISSUER_SECRET || '',
-    horizonUrl = process.env.STELLAR_HORIZON_URL || 'https://horizon-testnet.stellar.org',
+    private readonly secret = process.env.AUDIT_ANCHOR_SECRET ||
+      process.env.STELLAR_ISSUER_SECRET ||
+      '',
+    horizonUrl = process.env.STELLAR_HORIZON_URL || 'https://horizon-testnet.stellar.org'
   ) {
     const isPublic = (process.env.STELLAR_NETWORK || 'testnet').toLowerCase() === 'public';
     this.network = isPublic ? 'public' : 'testnet';
@@ -60,7 +122,10 @@ export class StellarAnchorSubmitter implements AnchorSubmitter {
     const account = await this.server.loadAccount(keypair.publicKey());
     const root = Buffer.from(merkleRootHex, 'hex');
 
-    const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: this.passphrase })
+    const tx = new TransactionBuilder(account, {
+      fee: BASE_FEE,
+      networkPassphrase: this.passphrase,
+    })
       .addOperation(Operation.manageData({ name: ANCHOR_DATA_KEY, value: root }))
       .addMemo(Memo.hash(root))
       .setTimeout(60)
@@ -103,7 +168,10 @@ export async function runAnchorMerkleRootJob(deps: AnchorJobDeps = {}): Promise<
 
   const verification = await service.verifyChain();
   if (!verification.valid) {
-    return { status: 'failed', reason: 'Audit chain failed verification; refusing to anchor a tampered chain' };
+    return {
+      status: 'failed',
+      reason: 'Audit chain failed verification; refusing to anchor a tampered chain',
+    };
   }
 
   const head = await store.getHead();
@@ -126,7 +194,11 @@ export async function runAnchorMerkleRootJob(deps: AnchorJobDeps = {}): Promise<
 
   try {
     const txHash = await submitter.submit(root);
-    const anchored = await store.updateAnchor(anchor.id, { txHash, status: 'anchored', anchoredAt: new Date() });
+    const anchored = await store.updateAnchor(anchor.id, {
+      txHash,
+      status: 'anchored',
+      anchoredAt: new Date(),
+    });
     logger.info('Audit chain Merkle root anchored on Stellar', {
       fromSequence: fromSequence.toString(),
       toSequence: head.sequence.toString(),
@@ -136,7 +208,10 @@ export async function runAnchorMerkleRootJob(deps: AnchorJobDeps = {}): Promise<
     return { status: 'anchored', anchor: anchored };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    const failed = await store.updateAnchor(anchor.id, { status: 'failed', error: reason.slice(0, 500) });
+    const failed = await store.updateAnchor(anchor.id, {
+      status: 'failed',
+      error: reason.slice(0, 500),
+    });
     logger.error('Failed to anchor audit chain Merkle root', { reason, anchorId: anchor.id });
     return { status: 'failed', reason, anchor: failed };
   }
@@ -154,12 +229,15 @@ export interface AnchorVerification {
 /** Confirm the root published on Stellar equals a fresh local computation. */
 export async function verifyPublishedAnchor(
   anchor: AuditAnchorRecord,
-  deps: Omit<AnchorJobDeps, 'store'> = {},
+  deps: Omit<AnchorJobDeps, 'store'> = {}
 ): Promise<AnchorVerification> {
   const service = deps.service ?? tamperEvidentAuditService;
   const submitter = deps.submitter ?? getDefaultSubmitter();
 
-  const { root: localRoot } = await service.computeRangeRoot(anchor.fromSequence, anchor.toSequence);
+  const { root: localRoot } = await service.computeRangeRoot(
+    anchor.fromSequence,
+    anchor.toSequence
+  );
   const publishedRoot = anchor.txHash ? await submitter.fetchPublishedRoot(anchor.txHash) : null;
 
   return {
@@ -168,7 +246,8 @@ export async function verifyPublishedAnchor(
     localRoot,
     storedRoot: anchor.merkleRoot,
     publishedRoot,
-    matches: publishedRoot !== null && publishedRoot === localRoot && localRoot === anchor.merkleRoot,
+    matches:
+      publishedRoot !== null && publishedRoot === localRoot && localRoot === anchor.merkleRoot,
   };
 }
 
@@ -204,7 +283,7 @@ export function startAuditChainJobs(deps: AnchorJobDeps = {}): () => void {
           valid: result.valid,
           entriesChecked: result.entriesChecked,
           durationMs: result.durationMs,
-        }),
+        })
       )
       .catch((error) => logger.error('Audit chain verification crashed', { error: String(error) }))
       .finally(() => {

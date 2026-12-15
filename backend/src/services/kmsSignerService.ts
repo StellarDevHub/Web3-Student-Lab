@@ -345,7 +345,17 @@ export class KmsSignerService {
       return { ...result, publicKey, provider: this.signer.provider };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      await this.audit('failure', purpose, payload, publicKey, result, startedAt, message);
+      const requestId = (error as { $metadata?: { requestId?: string } })?.$metadata?.requestId;
+      await this.audit(
+        'failure',
+        purpose,
+        payload,
+        publicKey,
+        result,
+        startedAt,
+        message,
+        requestId
+      );
       throw error;
     }
   }
@@ -367,7 +377,8 @@ export class KmsSignerService {
     publicKey: string | null,
     result: HsmSignResult | null,
     startedAt: number,
-    error: string | null
+    error: string | null,
+    failedRequestId: string | undefined = undefined
   ): Promise<void> {
     const base = {
       event: 'hsm.sign' as const,
@@ -375,7 +386,7 @@ export class KmsSignerService {
       provider: this.signer.provider,
       keyRef: result?.keyRef ?? null,
       publicKey,
-      iamRequestId: result?.requestId ?? null,
+      iamRequestId: result?.requestId ?? failedRequestId ?? null,
       purpose,
       payloadSha256: sha256(payload),
       signatureSha256: result ? sha256(result.signature) : null,
@@ -402,7 +413,9 @@ export class KmsSignerService {
 
 /** Select the HSM backend from env: AWS KMS, Vault Transit, or dev-only software signer. */
 export function createHsmSignerFromEnv(env: NodeJS.ProcessEnv = process.env): HsmSigner {
-  const provider = (env.HSM_PROVIDER ?? '').toLowerCase();
+  const provider = (
+    env.HSM_PROVIDER || (env.AWS_KMS_KEY_ID ? 'aws-kms' : env.VAULT_ADDR ? 'vault-transit' : '')
+  ).toLowerCase();
   if (provider === 'aws-kms') {
     return new AwsKmsHsmSigner({
       keyId: env.AWS_KMS_KEY_ID ?? '',
@@ -411,13 +424,13 @@ export function createHsmSignerFromEnv(env: NodeJS.ProcessEnv = process.env): Hs
     });
   }
   if (provider === 'vault-transit') {
-    return new VaultTransitHsmSigner();
+    return new VaultTransitHsmSigner(loadVaultConfig(env));
   }
   if (provider === 'software-dev' || (!provider && isSoftwareSignerPermitted(env))) {
     return new SoftwareDevSigner();
   }
   throw new Error(
-    'No HSM provider configured: set HSM_PROVIDER=aws-kms|vault-transit (software-dev only outside production)'
+    'No HSM signer configured: set HSM_PROVIDER=aws-kms|vault-transit (software-dev only outside production)'
   );
 }
 

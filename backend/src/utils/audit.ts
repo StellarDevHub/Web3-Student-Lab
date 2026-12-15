@@ -3,6 +3,7 @@ import { Request } from 'express';
 import { createHash } from 'crypto';
 import prisma from '../db/index.js';
 import { tamperEvidentAuditService } from '../services/tamperEvidentAuditService.js';
+import { canonicalJson } from '../services/tamperEvidentAuditService.js';
 import logger, { auditLogger, getCorrelationId } from './logger.js';
 
 export interface AuditLogData {
@@ -39,6 +40,9 @@ function buildChainInput(
  * passing `details`.
  */
 export const GENESIS_HASH = '0'.repeat(64);
+
+/** Stable recursive JSON serialization used by the tamper-evident chain. */
+export const canonicalize = canonicalJson;
 
 export function computeRowHash(
   row: {

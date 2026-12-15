@@ -45,6 +45,16 @@ jest.mock('../src/cache/CacheService.js', () => ({
   },
 }));
 
+jest.mock('../src/lib/cache/multiTierCache.js', () => ({
+  __esModule: true,
+  multiTierCache: {
+    getOrLoad: (_key: string, loader: () => Promise<unknown>) => loader(),
+  },
+  default: {
+    getOrLoad: (_key: string, loader: () => Promise<unknown>) => loader(),
+  },
+}));
+
 jest.mock('../src/cache/CacheInvalidation.js', () => ({
   __esModule: true,
   invalidateUserProgressCache: jest.fn().mockResolvedValue(undefined),
@@ -143,9 +153,8 @@ describe('Learning data-source transparency (#911)', () => {
   });
 
   it('updateStudentProgress throws ProgressPersistenceError instead of silently succeeding when the DB is down', async () => {
-    const { updateStudentProgress, ProgressPersistenceError } = await import(
-      '../src/routes/learning/learning.service.js'
-    );
+    const { updateStudentProgress, ProgressPersistenceError } =
+      await import('../src/routes/learning/learning.service.js');
     mockLearningProgressFindUnique.mockRejectedValue(new Error('down'));
     mockLearningProgressUpsert.mockRejectedValue(new Error('down'));
 
