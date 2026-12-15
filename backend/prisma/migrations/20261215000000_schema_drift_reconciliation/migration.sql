@@ -170,3 +170,6 @@ ALTER TABLE "exercise_similarity_flags" ADD CONSTRAINT "exercise_similarity_flag
 ALTER TABLE "exercise_similarity_flags" ADD CONSTRAINT "exercise_similarity_flags_matchSubmissionId_fkey" FOREIGN KEY ("matchSubmissionId") REFERENCES "exercise_submissions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 -- AddForeignKey
 ALTER TABLE "exercise_similarity_flags" ADD CONSTRAINT "exercise_similarity_flags_subjectStudentId_fkey" FOREIGN KEY ("subjectStudentId") REFERENCES "students"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+-- Ensure the audit hash field exists after audit_logs has been created.
+ALTER TABLE "audit_logs" ADD COLUMN IF NOT EXISTS "hash" TEXT;
+CREATE INDEX IF NOT EXISTS "audit_logs_hash_idx" ON "audit_logs"("hash");
