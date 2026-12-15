@@ -1,8 +1,4 @@
-import { createHmac } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
 
 const TOTAL_BUDGET_MS = 1_450;
 const PER_GATEWAY_TIMEOUT_MS = 450;
@@ -18,7 +14,9 @@ function isValidCid(value: string): boolean {
 }
 
 function isAllowedImageType(value: string | null): boolean {
-  return Boolean(value && /^image\/(avif|webp|png|jpeg|gif|apng)$/i.test(value.split(';')[0].trim()));
+  return Boolean(
+    value && /^image\/(avif|webp|png|jpeg|gif|apng)$/i.test(value.split(';')[0].trim())
+  );
 }
 
 function isHttpsUrl(value: string): boolean {
@@ -30,7 +28,9 @@ function isHttpsUrl(value: string): boolean {
 }
 
 function allowRequest(key: string, now = Date.now()): boolean {
-  const recent = (requestLog.get(key) ?? []).filter((timestamp) => now - timestamp < RATE_WINDOW_MS);
+  const recent = (requestLog.get(key) ?? []).filter(
+    (timestamp) => now - timestamp < RATE_WINDOW_MS
+  );
   if (recent.length >= RATE_LIMIT) {
     requestLog.set(key, recent);
     return false;
@@ -39,20 +39,35 @@ function allowRequest(key: string, now = Date.now()): boolean {
   requestLog.set(key, recent);
   if (requestLog.size > 5_000) {
     for (const [entry, timestamps] of requestLog) {
-      if (timestamps.every((timestamp) => now - timestamp >= RATE_WINDOW_MS)) requestLog.delete(entry);
+      if (timestamps.every((timestamp) => now - timestamp >= RATE_WINDOW_MS))
+        requestLog.delete(entry);
     }
   }
   return true;
 }
 
-function signedPrivateGatewayUrl(base: string, path: string): string {
+async function signedPrivateGatewayUrl(base: string, path: string): Promise<string> {
   const url = new URL(path, base.endsWith('/') ? base : `${base}/`);
   const secret = process.env.IPFS_GATEWAY_SIGNING_SECRET;
   if (secret) {
     const expires = Math.floor(Date.now() / 1_000) + 60;
-    const signature = createHmac('sha256', secret).update(`${url.pathname}:${expires}`).digest('hex');
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const signature = await crypto.subtle.sign(
+      'HMAC',
+      key,
+      new TextEncoder().encode(`${url.pathname}:${expires}`)
+    );
+    const hex = Array.from(new Uint8Array(signature))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
     url.searchParams.set('expires', String(expires));
-    url.searchParams.set('signature', signature);
+    url.searchParams.set('signature', hex);
   }
   return url.toString();
 }
@@ -87,7 +102,9 @@ async function readLimitedBody(response: Response, limit: number): Promise<Uint8
   return body;
 }
 
-function getGateways(path: string): Array<{ url: string; token?: string; private: boolean }> {
+async function getGateways(
+  path: string
+): Promise<Array<{ url: string; token?: string; private: boolean }>> {
   const configuredPrivate = process.env.IPFS_PRIVATE_GATEWAY_URL;
   const configuredPublic = (process.env.IPFS_PUBLIC_GATEWAYS ?? '')
     .split(',')
@@ -97,28 +114,24 @@ function getGateways(path: string): Array<{ url: string; token?: string; private
 
   if (configuredPrivate && isHttpsUrl(configuredPrivate)) {
     gateways.push({
-      url: signedPrivateGatewayUrl(configuredPrivate, path),
+      url: await signedPrivateGatewayUrl(configuredPrivate, path),
       token: process.env.IPFS_PRIVATE_GATEWAY_TOKEN,
       private: true,
     });
   }
 
-  const publicGateways = [
-    ...configuredPublic,
-    'https://dweb.link/ipfs/',
-    'https://ipfs.io/ipfs/',
-  ];
+  const publicGateways = [...configuredPublic, 'https://dweb.link/ipfs/', 'https://ipfs.io/ipfs/'];
   for (const base of publicGateways) {
     if (!isHttpsUrl(base)) continue;
-    gateways.push({ url: new URL(path, base.endsWith('/') ? base : `${base}/`).toString(), private: false });
+    gateways.push({
+      url: new URL(path, base.endsWith('/') ? base : `${base}/`).toString(),
+      private: false,
+    });
   }
   return gateways;
 }
 
-export async function GET(
-  request: NextRequest,
-  context: { params: Promise<{ path: string[] }> },
-) {
+export async function GET(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path: segments } = await context.params;
   if (!Array.isArray(segments) || segments.length === 0) {
     return NextResponse.json({ error: 'An IPFS CID is required.' }, { status: 400 });
@@ -131,23 +144,32 @@ export async function GET(
     return NextResponse.json({ error: 'Invalid IPFS path encoding.' }, { status: 400 });
   }
   const [cid, ...subpath] = decoded;
-  if (!isValidCid(cid) || decoded.some((segment) => !segment || segment === '.' || segment === '..' || segment.includes('/'))) {
+  if (
+    !isValidCid(cid) ||
+    decoded.some(
+      (segment) => !segment || segment === '.' || segment === '..' || segment.includes('/')
+    )
+  ) {
     return NextResponse.json({ error: 'Invalid IPFS path.' }, { status: 400 });
   }
 
-  const clientKey = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-    || request.headers.get('x-real-ip')
-    || 'unknown';
+  const clientKey =
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    request.headers.get('x-real-ip') ||
+    'unknown';
   if (!allowRequest(clientKey)) {
-    return NextResponse.json({ error: 'Too many image requests.' }, {
-      status: 429,
-      headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
-    });
+    return NextResponse.json(
+      { error: 'Too many image requests.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
+      }
+    );
   }
 
   const path = `ipfs/${[cid, ...subpath].map(encodeURIComponent).join('/')}`;
   const startedAt = Date.now();
-  const gateways = getGateways(path);
+  const gateways = await getGateways(path);
   let lastStatus = 502;
 
   for (const gateway of gateways) {
@@ -170,7 +192,7 @@ export async function GET(
 
       const contentType = response.headers.get('content-type');
       const contentLength = Number(response.headers.get('content-length') ?? 0);
-      if (!isAllowedImageType(contentType) || (contentLength > MAX_IMAGE_BYTES)) {
+      if (!isAllowedImageType(contentType) || contentLength > MAX_IMAGE_BYTES) {
         lastStatus = 415;
         continue;
       }
@@ -181,14 +203,14 @@ export async function GET(
         continue;
       }
 
-      return new NextResponse(bytes, {
+      return new NextResponse(new Blob([bytes as unknown as BlobPart]), {
         status: 200,
         headers: {
           'Content-Type': contentType!.split(';')[0],
           'Content-Length': String(bytes.byteLength),
           'Cache-Control': 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800',
           'X-Content-Type-Options': 'nosniff',
-          'Vary': 'Accept',
+          Vary: 'Accept',
         },
       });
     } catch {
@@ -198,6 +220,6 @@ export async function GET(
 
   return NextResponse.json(
     { error: 'The requested IPFS image is temporarily unavailable.' },
-    { status: lastStatus, headers: { 'Cache-Control': 'no-store' } },
+    { status: lastStatus, headers: { 'Cache-Control': 'no-store' } }
   );
 }

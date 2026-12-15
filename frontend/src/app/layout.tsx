@@ -25,7 +25,7 @@ import { Web3OnboardingProvider } from '@/contexts/Web3OnboardingContext';
 import { I18nProvider, type Locale, getDir } from '@/i18n';
 import { SocketWorkerProvider } from './providers';
 import type { Metadata, Viewport } from 'next';
-import { headers } from 'next/headers';
+
 import { Inter, Outfit } from 'next/font/google';
 import { cookies, headers } from 'next/headers';
 import './globals.css';
@@ -40,21 +40,30 @@ const RTL_LANG_PREFIXES = ['ar', 'he', 'fa'];
  *
  * Priority: `app:locale` cookie → `Accept-Language` header → 'en'.
  */
-function resolveServerLocale(): { locale: Locale; dir: 'ltr' | 'rtl'; langTag: string } {
+async function resolveServerLocale(): Promise<{
+  locale: Locale;
+  dir: 'ltr' | 'rtl';
+  langTag: string;
+}> {
   const localeTagMap: Record<Locale, string> = {
-    en: 'en-US', es: 'es-ES', zh: 'zh-CN', ar: 'ar-SA', he: 'he-IL', fa: 'fa-IR',
+    en: 'en-US',
+    es: 'es-ES',
+    zh: 'zh-CN',
+    ar: 'ar-SA',
+    he: 'he-IL',
+    fa: 'fa-IR',
   };
   const validLocales = new Set<Locale>(['en', 'es', 'zh', 'ar', 'he', 'fa']);
 
   let locale: Locale = 'en';
 
   try {
-    const cookieStore = cookies();
+    const cookieStore = await cookies();
     const cookieVal = cookieStore.get('app:locale')?.value;
     if (cookieVal && validLocales.has(cookieVal as Locale)) {
       locale = cookieVal as Locale;
     } else {
-      const headerStore = headers();
+      const headerStore = await headers();
       const acceptLang = headerStore.get('accept-language') ?? '';
       const primary = acceptLang.split(',')[0]?.split(';')[0]?.trim().toLowerCase() ?? '';
       if (primary.startsWith('ar')) locale = 'ar';
@@ -103,7 +112,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { langTag, dir } = resolveServerLocale();
+  const { langTag, dir } = await resolveServerLocale();
   const nonce = (await headers()).get('x-nonce') ?? undefined;
 
   return (
@@ -121,48 +130,54 @@ export default async function RootLayout({
           __html: `(function(){try{var k='web3-lab-theme';var t=localStorage.getItem(k);var d='dark';if(t==='light'||t==='dark'||t==='oled'){d=t;}else if(t==='system'||!t){try{d=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}catch(e){}}document.documentElement.setAttribute('data-theme',d);document.documentElement.classList.add(d);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();`,
         }}
       />
-      <body className="bg-background text-foreground min-h-screen antialiased overflow-x-hidden" suppressHydrationWarning>
+      <body
+        className="bg-background text-foreground min-h-screen antialiased overflow-x-hidden"
+        suppressHydrationWarning
+      >
         <CSPNonceProvider nonce={nonce}>
-        <QueryProvider>
-          <SocketWorkerProvider>
-            <ThemeProvider>
-          <WalletProvider>
-            <TelemetryContextBridge />
-            <AuthProvider>
-              <I18nProvider>
-                <NotificationProvider>
-                  <DeferredCourseNotificationListener />
-                  <Web3OnboardingProvider>
-                    <KeyboardShortcutsProvider>
-                      <TutorialProvider>
-                        <SkipLink
-                          targets={[
-                            { id: 'main-content', label: 'Skip to main content' },
-                            { id: 'primary-navigation', label: 'Skip to navigation' },
-                          ]}
-                        />
-                        <Navbar />
-                        <ResiliencyBanner />
-                        <DeferredRenderWarningModal />
-                        <OfflineSyncHandler />
-                        <main id="main-content" className="flex-grow outline-none" tabIndex={-1}>
-                          <WalletGate>{children}</WalletGate>
-                        </main>
-                        <ToastContainer />
-                        <DeferredCommandPalette />
-                        <DeferredOfflineNotification />
-                      </TutorialProvider>
-                    </KeyboardShortcutsProvider>
-                  </Web3OnboardingProvider>
-                </NotificationProvider>
-              </I18nProvider>
-            </AuthProvider>
-          </WalletProvider>
-            </ThemeProvider>
-          </SocketWorkerProvider>
-        </QueryProvider>
+          <QueryProvider>
+            <SocketWorkerProvider>
+              <ThemeProvider>
+                <WalletProvider>
+                  <TelemetryContextBridge />
+                  <AuthProvider>
+                    <I18nProvider>
+                      <NotificationProvider>
+                        <DeferredCourseNotificationListener />
+                        <Web3OnboardingProvider>
+                          <KeyboardShortcutsProvider>
+                            <TutorialProvider>
+                              <SkipLink
+                                targets={[
+                                  { id: 'main-content', label: 'Skip to main content' },
+                                  { id: 'primary-navigation', label: 'Skip to navigation' },
+                                ]}
+                              />
+                              <Navbar />
+                              <ResiliencyBanner />
+                              <DeferredRenderWarningModal />
+                              <OfflineSyncHandler />
+                              <main
+                                id="main-content"
+                                className="flex-grow outline-none"
+                                tabIndex={-1}
+                              >
+                                <WalletGate>{children}</WalletGate>
+                              </main>
+                              <ToastContainer />
+                              <DeferredCommandPalette />
+                              <DeferredOfflineNotification />
+                            </TutorialProvider>
+                          </KeyboardShortcutsProvider>
+                        </Web3OnboardingProvider>
+                      </NotificationProvider>
+                    </I18nProvider>
+                  </AuthProvider>
+                </WalletProvider>
+              </ThemeProvider>
+            </SocketWorkerProvider>
+          </QueryProvider>
         </CSPNonceProvider>
-
       </body>
     </html>
   );

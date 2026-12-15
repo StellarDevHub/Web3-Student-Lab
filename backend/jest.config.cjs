@@ -2,12 +2,19 @@ module.exports = {
   testEnvironment: 'node',
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',
+    '^unified$': '<rootDir>/tests/mocks/unified.mock.cjs',
+    '^remark-parse$': '<rootDir>/tests/mocks/unified.mock.cjs',
+    '^remark-gfm$': '<rootDir>/tests/mocks/unified.mock.cjs',
+    '^remark-rehype$': '<rootDir>/tests/mocks/unified.mock.cjs',
+    '^rehype-raw$': '<rootDir>/tests/mocks/unified.mock.cjs',
+    '^rehype-sanitize$': '<rootDir>/tests/mocks/unified.mock.cjs',
+    '^rehype-stringify$': '<rootDir>/tests/mocks/unified.mock.cjs',
   },
   transform: {
     '^.+\\.(ts|tsx|js)$': ['babel-jest'],
   },
   transformIgnorePatterns: [
-    '/node_modules/(?!.*(sanitize-html|dom|entities|htmlparser2|marked|uuid|@sentry))',
+    '/node_modules/(?!.*(sanitize-html|dom|entities|htmlparser2|marked|uuid|@sentry|unified|bail|devlop|extend|is-plain-obj|trough|vfile|vfile-message|unist-util-|remark-|rehype-|mdast-util-))',
   ],
   testMatch: ['**/tests/**/*.test.ts'],
   testPathIgnorePatterns: [

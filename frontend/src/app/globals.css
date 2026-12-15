@@ -740,11 +740,10 @@ html:not([data-theme='dark']):not([data-theme='oled']) .lesson-viewer code {
   margin-inline-start: 0;
 }
 
-/* Scrollbars stay on the correct side */
 [dir='rtl'] {
   scrollbar-gutter: stable both-edges;
-/* Wallet gate entrance (replaces a framer-motion fade so the root layout does
-   not ship the animation library to every route — FE-076). */
+}
+
 @keyframes wallet-gate-enter {
   from {
     opacity: 0;
