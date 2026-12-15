@@ -106,17 +106,18 @@ export function CodeTour() {
       stepIndex={stepIndex}
       continuous
       scrollToFirstStep
-      options={{ showProgress: true, buttons: ['back', 'primary', 'skip'], overlayClickAction: false }}
+      options={{
+        showProgress: true,
+        buttons: ['back', 'primary', 'skip'],
+        overlayClickAction: false,
+        overlayColor: 'rgba(5, 8, 22, 0.75)',
+        zIndex: 10000,
+      }}
       onEvent={handleJoyrideCallback}
       tooltipComponent={GlassmorphismTooltip}
       styles={{
         arrow: {
           color: '#0f172a',
-          overlayColor: 'rgba(5, 8, 22, 0.75)',
-          zIndex: 10000,
-        },
-        spotlight: {
-          borderRadius: 12,
         },
       }}
     />
