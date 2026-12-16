@@ -12,49 +12,14 @@ const NONCE_HEADER = 'x-nonce';
 const ADMIN_ROUTE_PREFIX = '/admin';
 const LOGIN_ROUTE = '/login';
 
-// FE-100: content-negotiated, build-time pre-compressed static assets.
+// FE-100: static assets bypass application middleware policies.
 const PRECOMPRESSED_ASSET = /^\/_next\/static\/.+\.(?:js|mjs|css|json|svg|txt|xml)$/i;
-const STATIC_IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
-const STATIC_CONTENT_TYPES: Record<string, string> = {
-  js: 'application/javascript; charset=utf-8',
-  mjs: 'application/javascript; charset=utf-8',
-  css: 'text/css; charset=utf-8',
-  json: 'application/json; charset=utf-8',
-  svg: 'image/svg+xml',
-  txt: 'text/plain; charset=utf-8',
-  xml: 'application/xml; charset=utf-8',
-};
-
-function precompressedAssetResponse(request: NextRequest): NextResponse | null {
-  if (process.env.NODE_ENV !== 'production') return null;
-
-  const pathname = request.nextUrl.pathname;
-  if (!PRECOMPRESSED_ASSET.test(pathname)) return null;
-
-  const acceptEncoding = request.headers.get('accept-encoding') || '';
-  const compression = /\bbr\b/i.test(acceptEncoding)
-    ? { suffix: 'br', encoding: 'br' }
-    : /\bgzip\b/i.test(acceptEncoding)
-      ? { suffix: 'gz', encoding: 'gzip' }
-      : null;
-
-  if (!compression) return null;
-
-  const extension = pathname.slice(pathname.lastIndexOf('.') + 1).toLowerCase();
-  const destination = request.nextUrl.clone();
-  destination.pathname = `${pathname}.${compression.suffix}`;
-
-  const response = NextResponse.rewrite(destination);
-  response.headers.set('Content-Encoding', compression.encoding);
-  response.headers.set('Content-Type', STATIC_CONTENT_TYPES[extension] ?? 'application/octet-stream');
-  response.headers.set('Vary', 'Accept-Encoding');
-  response.headers.set('Cache-Control', STATIC_IMMUTABLE_CACHE);
-  return response;
-}
 
 // Security settings
 const ALLOWED_ADMIN_IPS = (process.env.ALLOWED_ADMIN_IPS || '').split(',').filter(Boolean);
-const ALLOWED_ADMIN_COUNTRIES = (process.env.ALLOWED_ADMIN_COUNTRIES || '').split(',').filter(Boolean);
+const ALLOWED_ADMIN_COUNTRIES = (process.env.ALLOWED_ADMIN_COUNTRIES || '')
+  .split(',')
+  .filter(Boolean);
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-for-dev';
 
 // Rate Limiting (In-memory simple rate limit for edge, resets per worker)
@@ -146,13 +111,16 @@ function isValidRedirectUrl(url: string, requestUrl: URL): boolean {
 }
 
 export async function middleware(request: NextRequest) {
-  // Static assets bypass bot detection/rate limiting. In production they may be
-  // rewritten to the .br/.gz sibling emitted at build time (FE-100).
+  // Static assets bypass bot detection/rate limiting. Next.js and the CDN
+  // handle compression for the original hashed asset paths.
   if (PRECOMPRESSED_ASSET.test(request.nextUrl.pathname)) {
-    return precompressedAssetResponse(request) ?? NextResponse.next();
+    return NextResponse.next();
   }
 
-  if (request.nextUrl.pathname === '/peer-review-new' || request.nextUrl.pathname === '/peer-review-new/') {
+  if (
+    request.nextUrl.pathname === '/peer-review-new' ||
+    request.nextUrl.pathname === '/peer-review-new/'
+  ) {
     const destination = request.nextUrl.clone();
     destination.pathname = '/peer-review';
     return NextResponse.redirect(destination, 301);
@@ -195,12 +163,21 @@ export async function middleware(request: NextRequest) {
       undefined;
 
     // Geo-fencing
-    if (ALLOWED_ADMIN_COUNTRIES.length > 0 && country && !ALLOWED_ADMIN_COUNTRIES.includes(country)) {
+    if (
+      ALLOWED_ADMIN_COUNTRIES.length > 0 &&
+      country &&
+      !ALLOWED_ADMIN_COUNTRIES.includes(country)
+    ) {
       return new NextResponse('Access denied from your region', { status: 403 });
     }
 
     // IP Allowlisting
-    if (ALLOWED_ADMIN_IPS.length > 0 && !ALLOWED_ADMIN_IPS.includes(ip) && ip !== '127.0.0.1' && ip !== '::1') {
+    if (
+      ALLOWED_ADMIN_IPS.length > 0 &&
+      !ALLOWED_ADMIN_IPS.includes(ip) &&
+      ip !== '127.0.0.1' &&
+      ip !== '::1'
+    ) {
       return new NextResponse('IP not allowed', { status: 403 });
     }
 
@@ -274,7 +251,10 @@ export async function middleware(request: NextRequest) {
           'https://soroban-test.stellar.org:443',
           'https://horizon-testnet.stellar.org',
           'https://stellar.expert',
-          'ws:', 'wss:', 'https:', 'http:',
+          'ws:',
+          'wss:',
+          'https:',
+          'http:',
         ],
         'frame-src': ["'none'"],
         'object-src': ["'none'"],
@@ -293,7 +273,9 @@ export async function middleware(request: NextRequest) {
         'connect-src': [
           "'self'",
           process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080',
-          (process.env.NEXT_PUBLIC_WS_URL || 'wss://localhost:8080').replace(/^https/, 'wss').replace(/^http/, 'ws'),
+          (process.env.NEXT_PUBLIC_WS_URL || 'wss://localhost:8080')
+            .replace(/^https/, 'wss')
+            .replace(/^http/, 'ws'),
           (process.env.NEXT_PUBLIC_WS_URL || 'wss://localhost:8080').replace(/^wss?/, 'wss'),
           'https://soroban-testnet.stellar.org',
           'https://soroban-test.stellar.org:443',
@@ -316,7 +298,7 @@ export async function middleware(request: NextRequest) {
     delete directives['upgrade-insecure-requests'];
   }
   const cspValue = Object.entries(directives)
-    .map(([directive, values]) => values.length ? `${directive} ${values.join(' ')}` : directive)
+    .map(([directive, values]) => (values.length ? `${directive} ${values.join(' ')}` : directive))
     .join('; ');
   const reportUri = process.env.NEXT_PUBLIC_CSP_REPORT_URI || '/api/security/csp-report';
   const cspWithReports = `${cspValue}; report-uri ${reportUri}`;
@@ -330,14 +312,14 @@ export async function middleware(request: NextRequest) {
   response.headers.set(NONCE_HEADER, nonce);
   response.headers.set(
     reportOnly ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy',
-    cspWithReports,
+    cspWithReports
   );
 
   // HSTS — FE-HARD-49: enforce HTTPS in production
   if (!isDev) {
     response.headers.set(
       'Strict-Transport-Security',
-      'max-age=63072000; includeSubDomains; preload',
+      'max-age=63072000; includeSubDomains; preload'
     );
   }
 
@@ -347,7 +329,7 @@ export async function middleware(request: NextRequest) {
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=()',
+    'camera=(), microphone=(), geolocation=(), payment=()'
   );
 
   return response;
