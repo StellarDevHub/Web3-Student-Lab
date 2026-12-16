@@ -92,6 +92,10 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+// Request-scoped locale and CSP nonce reads make an instant static shell
+// unavailable for this subtree. Keep those reads and opt out of that check.
+export const instant = false;
+
 export default async function RootLayout({
   children,
 }: Readonly<{
