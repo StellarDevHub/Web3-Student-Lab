@@ -50,6 +50,39 @@ The pipeline runs the following automated checks to maintain code quality:
 - **Compilation**: Verifies that the Rust smart contracts compile successfully for the
   `wasm32-unknown-unknown` target.
 
+#### Indexer
+
+The `indexer` job in `.github/workflows/ci.yml` lints and tests the off-chain Soroban indexer:
+
+- **Clippy**: `cargo clippy --workspace --all-targets -- -D warnings`
+- **Tests**: `cargo test --workspace`
+
+Both steps run with `working-directory: ./indexer`. The crate is a member of the root
+`Cargo.toml` workspace, so Cargo resolves the workspace from the repo root and writes build
+output to the root `target/` directory; `Swatinem/rust-cache` is pointed at `. -> target`
+accordingly. Contract crates are a separate workspace under `contracts/` and are not built by
+this job.
+
+To reproduce locally:
+
+```bash
+cd indexer
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+### 4. SonarQube Quality Gate
+
+`.github/workflows/sonarqube.yml` runs on pushes to `main`/`master` and on pull requests.
+
+- `SONAR_TOKEN` and `SONAR_HOST_URL` are declared in the **job-level** `env:` block. GitHub
+  evaluates a step's `if:` before that step's own `env:` is applied, so a token declared only at
+  step level makes `if: env.SONAR_TOKEN != ''` always false and the scan is silently skipped.
+- When the `SONAR_TOKEN` repository secret is set, the scan and the quality gate check both run.
+  `SONAR_HOST_URL` defaults to `https://sonarcloud.io` if its secret is unset.
+- When the secret is missing (for example on pull requests from forks, which do not receive
+  secrets), the workflow emits a notice annotation and skips the analysis instead of failing.
+
 ## Deployment Pipeline (CD)
 
 _Note: Deployment pipelines are currently under development._

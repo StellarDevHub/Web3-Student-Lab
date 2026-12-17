@@ -245,9 +245,15 @@ jobs:
           components: clippy
       - name: Install SQLite headers
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev pkg-config libssl-dev
+      # The indexer crate is a member of the root Cargo workspace, so builds
+      # resolve to the repo-root `target/` even when run from ./indexer.
       - name: Cache cargo registry
         uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
       - name: Clippy
+        working-directory: ./indexer
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
+        working-directory: ./indexer
         run: cargo test --workspace

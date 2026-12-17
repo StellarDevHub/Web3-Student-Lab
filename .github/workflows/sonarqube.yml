@@ -10,6 +10,11 @@ jobs:
   sonarqube:
     name: SonarQube Quality Gate Analysis
     runs-on: ubuntu-latest
+    # Job-level env is resolved before step `if:` conditions; step-level env is
+    # not, so the gates below only see SONAR_TOKEN when it is declared here.
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL || 'https://sonarcloud.io' }}
 
     steps:
       - name: Checkout repository
@@ -23,16 +28,15 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Note skipped analysis
+        if: env.SONAR_TOKEN == ''
+        run: echo "::notice::SONAR_TOKEN secret is not configured; SonarQube analysis skipped."
+
       - name: SonarQube Scan & Quality Gate Evaluation
         if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@v4
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL || 'https://sonarcloud.io' }}
 
       - name: SonarQube Quality Gate Status Check
         if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-quality-gate-action@v1.1.0
         timeout-minutes: 5
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
