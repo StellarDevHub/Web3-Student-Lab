@@ -1,3 +1,4 @@
+import './instrumentation.js';
 import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 
@@ -51,28 +52,39 @@ wss.on('connection', (conn: WebSocket, req) => {
 
   broadcastPresence();
 
-  conn.on('message', (message) => {
+  const onMessage = (message: Buffer | ArrayBuffer | Buffer[]) => {
     // Relay room synchronization messages to all room peers
     room.clients.forEach((client) => {
       if (client !== conn && client.readyState === WebSocket.OPEN) {
         client.send(message);
       }
     });
-  });
+  };
 
-  conn.on('close', () => {
-    room.clients.delete(conn);
+  let cleanedUp = false;
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    conn.off('message', onMessage);
+    conn.off('close', cleanup);
+    conn.off('error', onError);
+    if (!room.clients.delete(conn)) return;
     if (room.clients.size === 0) {
       roomPresenceMap.delete(roomName);
     } else {
       broadcastPresence();
     }
-  });
+  };
 
-  conn.on('error', (err) => {
+  const onError = (err: Error) => {
     console.error(`WebSocket error in room ${roomName}:`, err);
+    cleanup();
     conn.close();
-  });
+  };
+
+  conn.on('message', onMessage);
+  conn.on('close', cleanup);
+  conn.on('error', onError);
 });
 
 server.listen(port, () => {

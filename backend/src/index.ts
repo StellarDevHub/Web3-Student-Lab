@@ -1,3 +1,4 @@
+import './instrumentation.js';
 import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
 import { createCorsMiddleware } from './config/cors.config.js';

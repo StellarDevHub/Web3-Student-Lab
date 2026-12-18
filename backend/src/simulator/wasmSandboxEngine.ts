@@ -7,7 +7,7 @@
  *  - Deterministic instruction/gas metering via bytecode instrumentation
  *    (`wasm-metering`), so a runaway loop is caught by a hard gas budget
  *    instead of relying on wall-clock luck.
- *  - Static memory-limit enforcement (default 128 MB) performed *before*
+ *  - Static memory-limit enforcement (hard-capped at 50 MiB) performed *before*
  *    instantiation by inspecting the module's declared memory limits
  *    (see `wasmModuleInspector.ts`), plus a host-provided, capped
  *    `WebAssembly.Memory` for modules that import their memory.
@@ -51,11 +51,11 @@ export interface WasmExecutionRequest {
   functionName: string;
   /** i32 arguments passed positionally to the exported function. */
   args?: number[];
-  /** Maximum gas units (instructions, approximately) the run may consume. Default 5,000,000. */
+  /** Maximum gas units (instructions, approximately) the run may consume. Hard-capped at 1,000,000. */
   gasLimit?: number;
-  /** Maximum linear memory in bytes. Default 128 MiB. Hard ceiling is 128 MiB. */
+  /** Maximum linear memory in bytes. Default and hard ceiling are 50 MiB. */
   memoryLimitBytes?: number;
-  /** Wall-clock backstop in ms in case metering doesn't catch a hang. Default 5,000ms. */
+  /** Wall-clock backstop in ms in case metering doesn't catch a hang. Hard-capped at 2,000ms. */
   timeoutMs?: number;
 }
 
@@ -72,9 +72,11 @@ export interface WasmExecutionResult {
   error?: string;
 }
 
-export const DEFAULT_GAS_LIMIT = 5_000_000;
-export const HARD_MEMORY_LIMIT_BYTES = 128 * 1024 * 1024; // 128 MB, per acceptance criteria
-export const DEFAULT_TIMEOUT_MS = 5_000;
+export const HARD_GAS_LIMIT = 1_000_000;
+export const DEFAULT_GAS_LIMIT = HARD_GAS_LIMIT;
+export const HARD_MEMORY_LIMIT_BYTES = 50 * 1024 * 1024;
+export const HARD_TIMEOUT_MS = 2_000;
+export const DEFAULT_TIMEOUT_MS = HARD_TIMEOUT_MS;
 
 /** Import module/field the engine itself supplies. Nothing else is allowed. */
 const ALLOWED_IMPORT_MODULE = 'metering';
@@ -134,6 +136,16 @@ function staticallyValidate(
 
   if (inspection.memory.imported) {
     // We will supply a capped WebAssembly.Memory ourselves — always safe.
+    if (inspection.memory.minPages > limitPages) {
+      return {
+        ok: false,
+        reason: 'memory-limit-exceeded',
+        error:
+          `Module's imported memory minimum (${inspection.memory.minPages} pages, ` +
+          `${inspection.memory.minPages * 65_536} bytes) exceeds the sandbox limit of ` +
+          `${limitPages} pages (${memoryLimitBytes} bytes).`,
+      };
+    }
     return { ok: true, memoryLimitPages: limitPages, importsHostMemory: true };
   }
 
@@ -191,6 +203,7 @@ try {
       usegas: (amount) => {
         gasUsed += amount;
         if (gasUsed > gasLimit) {
+          gasUsed = gasLimit;
           gasExceeded = true;
           throw new Error('__SANDBOX_OUT_OF_GAS__');
         }
@@ -292,9 +305,9 @@ interface WorkerMessage {
  */
 export async function runSandboxedWasm(request: WasmExecutionRequest): Promise<WasmExecutionResult> {
   const executionId = randomUUID();
-  const gasLimit = request.gasLimit ?? DEFAULT_GAS_LIMIT;
+  const gasLimit = Math.min(request.gasLimit ?? DEFAULT_GAS_LIMIT, HARD_GAS_LIMIT);
   const memoryLimitBytes = Math.min(request.memoryLimitBytes ?? HARD_MEMORY_LIMIT_BYTES, HARD_MEMORY_LIMIT_BYTES);
-  const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = Math.min(request.timeoutMs ?? DEFAULT_TIMEOUT_MS, HARD_TIMEOUT_MS);
   const start = process.hrtime.bigint();
 
   const finish = (

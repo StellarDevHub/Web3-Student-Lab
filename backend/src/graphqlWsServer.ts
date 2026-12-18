@@ -1,3 +1,4 @@
+import './instrumentation.js';
 import express from 'express';
 import { buildSchema, execute, subscribe, validate, type ExecutionArgs } from 'graphql';
 import { useServer } from 'graphql-ws/use/ws';
@@ -7,59 +8,12 @@ import { WebSocketServer } from 'ws';
 import { typeDefs } from './graphql/schema.js';
 import { graphQLMiddleware } from './graphql/server.js';
 import { depthLimitRule } from './graphql/validationRules.js';
+import { PubSub } from './graphql/pubSub.js';
 import config from './config/env.config.js';
 
 const PORT = Number(process.env.PORT || process.env.WS_PORT || 4001);
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret';
 const MAX_DEPTH = config.graphql?.maxDepth ?? 6;
-
-class PubSub {
-  private events = new Map<string, Set<(payload: any) => void>>();
-
-  publish(topic: string, payload: any) {
-    const subs = this.events.get(topic);
-    if (!subs) return;
-    for (const cb of subs) cb(payload);
-  }
-
-  subscribe(topic: string) {
-    const set = this.events.get(topic) ?? new Set();
-    this.events.set(topic, set);
-    const queue: any[] = [];
-    let pullResolve: ((v: IteratorResult<any>) => void) | null = null;
-
-    const push = (value: any) => {
-      if (pullResolve) {
-        pullResolve({ value, done: false });
-        pullResolve = null;
-      } else {
-        queue.push(value);
-      }
-    };
-
-    const cb = (payload: any) => push(payload);
-    set.add(cb);
-
-    const asyncIterator = {
-      async next() {
-        if (queue.length) return { value: queue.shift(), done: false };
-        return await new Promise<IteratorResult<any>>(res => (pullResolve = res));
-      },
-      return() {
-        set.delete(cb);
-        return Promise.resolve({ value: undefined, done: true });
-      },
-      throw(error: any) {
-        return Promise.reject(error);
-      },
-      [Symbol.asyncIterator]() {
-        return this;
-      },
-    };
-
-    return asyncIterator;
-  }
-}
 
 const pubsub = new PubSub();
 

@@ -4,6 +4,7 @@ interface SseClient {
   id: string;
   res: Response;
   heartbeat: NodeJS.Timeout;
+  onClose: () => void;
 }
 
 export class SseSessionManager {
@@ -15,10 +16,12 @@ export class SseSessionManager {
   addClient(sessionId: string, res: Response): string {
     const clientId = `${Date.now()}-${this.clientCounter++}`;
     const heartbeat = setInterval(() => {
-      this.writeRaw(res, ': keep-alive\n\n');
+      if (!this.writeRaw(res, ': keep-alive\n\n')) {
+        this.removeClient(sessionId, clientId);
+      }
     }, this.heartbeatIntervalMs);
-
-    const client: SseClient = { id: clientId, res, heartbeat };
+    const onClose = () => this.removeClient(sessionId, clientId);
+    const client: SseClient = { id: clientId, res, heartbeat, onClose };
     const existing = this.sessions.get(sessionId);
 
     if (existing) {
@@ -27,6 +30,7 @@ export class SseSessionManager {
       this.sessions.set(sessionId, new Map([[clientId, client]]));
     }
 
+    res.once('close', onClose);
     return clientId;
   }
 
@@ -42,6 +46,7 @@ export class SseSessionManager {
     }
 
     clearInterval(client.heartbeat);
+    client.res.removeListener('close', client.onClose);
     clients.delete(clientId);
 
     if (clients.size === 0) {
@@ -88,6 +93,9 @@ export class SseSessionManager {
   }
 
   private writeRaw(res: Response, chunk: string): boolean {
+    if (res.destroyed || res.writableEnded) {
+      return false;
+    }
     try {
       res.write(chunk);
       return true;
