@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Columns2, CopyPlus, GitCompare, Loader2, Rows2 } from 'lucide-react';
 import { useDiffWorker } from '@/hooks/useDiffWorker';
 import type { DiffChunk } from '@/lib/diff/diffTypes';
+export type { DiffChunk } from '@/lib/diff/diffTypes';
 
 /**
  * InteractiveDiffViewer
@@ -25,8 +26,12 @@ import type { DiffChunk } from '@/lib/diff/diffTypes';
  * server bundle lean, matching `LessonCodeEditor`.
  */
 
-const DiffEditor = dynamic(() => import('@monaco-editor/react').then((m) => m.DiffEditor), {
-  ssr: false,
+import '@/lib/editor/monaco-loader';
+
+const DiffEditor = dynamic(
+  () => import('@/lib/editor/monaco-loader').then(() => import('@monaco-editor/react').then((m) => m.DiffEditor)),
+  {
+    ssr: false,
   loading: () => (
     <div
       role="status"

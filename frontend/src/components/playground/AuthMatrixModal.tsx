@@ -12,6 +12,7 @@ import {
   TreeDeciduous,
   User,
   XCircle,
+  XCircle as XCircle2,
 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -498,7 +499,7 @@ export function AuthMatrixModal({ className = '' }: AuthMatrixModalProps) {
 
     results.push({
       nodeId: authTree.id,
-      status: isAuthorized ? 'pass' : 'fail',
+      status: (isAuthorized ? 'pass' : 'fail') as AuthStatus,
       message: isAuthorized
         ? `require_auth passed for ${selectedCaller.label}`
         : `require_auth failed: ${selectedCaller.label} is not authorized`,
@@ -521,12 +522,12 @@ export function AuthMatrixModal({ className = '' }: AuthMatrixModalProps) {
     }
 
     // Update tree status
-    const updatedTree = {
+    const updatedTree: AuthNode = {
       ...authTree,
-      status: isAuthorized ? 'pass' : 'fail',
+      status: (isAuthorized ? 'pass' : 'fail') as AuthStatus,
       children: authTree.children?.map((child, i) => ({
         ...child,
-        status: results[i + 1]?.status,
+        status: results[i + 1]?.status as AuthStatus | undefined,
       })),
     };
 

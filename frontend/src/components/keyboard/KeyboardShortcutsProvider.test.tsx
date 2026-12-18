@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { KeyboardShortcutsProvider, useKeyboardShortcuts } from './KeyboardShortcutsProvider';
 
 vi.mock('hotkeys-js', () => {
-  const hotkeys = vi.fn();
+  const hotkeys: any = vi.fn();
   hotkeys.unbind = vi.fn();
   hotkeys.filter = vi.fn();
   return {

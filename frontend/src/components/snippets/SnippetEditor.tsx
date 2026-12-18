@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import '@/lib/editor/monaco-loader';
 import Editor, { DiffEditor } from '@monaco-editor/react';
 import {
   Save,
@@ -325,7 +326,6 @@ export const SnippetEditor: React.FC<SnippetEditorProps> = ({ snippetId, onBack,
                   scrollBeyondLastLine: false,
                   automaticLayout: true,
                   padding: { top: 20 },
-                  backgroundColor: '#09090b',
                 }}
                 onMount={(editor, monaco) => {
                   monaco.editor.defineTheme('snippet-dark', {

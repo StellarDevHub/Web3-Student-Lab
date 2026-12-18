@@ -126,7 +126,7 @@ export default function CertificateAnalyticsPage() {
                   className="flex items-center justify-between rounded border border-white/5 bg-black p-3"
                 >
                   <span className="text-gray-500 capitalize">{status}</span>
-                  <span className="font-bold text-white">{count}</span>
+                  <span className="font-bold text-white">{Number(count)}</span>
                 </div>
               ))
             ) : (

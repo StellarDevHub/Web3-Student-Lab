@@ -1,10 +1,11 @@
 'use client';
 
 import React from 'react';
-import RoadmapNode, { Milestone } from './RoadmapNode';
+import { RoadmapNode } from './RoadmapNode';
+import type { RoadmapNodeData } from '@/lib/types/roadmap';
 
 interface RoadmapTimelineProps {
-  milestones: Milestone[];
+  milestones: RoadmapNodeData[];
   onNodeSelect?: (id: string) => void;
 }
 
@@ -30,9 +31,13 @@ export default function RoadmapTimeline({ milestones, onNodeSelect }: RoadmapTim
         {milestones.map((milestone, idx) => (
           <RoadmapNode
             key={milestone.id}
-            milestone={milestone}
+            node={milestone}
+            position={{ x: 0, y: idx * 160 }}
+            isSelected={false}
+            isHovered={false}
+            onSelect={onNodeSelect ?? (() => undefined)}
+            onHover={() => undefined}
             index={idx}
-            onNodeSelect={onNodeSelect}
           />
         ))}
       </div>

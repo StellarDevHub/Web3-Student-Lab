@@ -2,7 +2,7 @@
  * Soroban developer tools utilities
  * ScVal decoder, RPC helpers, fee stats
  */
-import { rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { Address, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { getPublicEnv } from './env';
 
 export const SOROBAN_RPC_URL = getPublicEnv().sorobanRpcUrl;
@@ -88,31 +88,19 @@ export interface DecodedEvent {
 }
 
 export function decodeRpcEvent(raw: rpc.Api.EventResponse): DecodedEvent {
-  const topics = raw.topic.map((t) => {
-    try {
-      return decodeScVal(xdr.ScVal.fromXDR(t, 'base64'));
-    } catch {
-      return t;
-    }
-  });
-
-  let value: DecodedValue = null;
-  try {
-    value = decodeScVal(xdr.ScVal.fromXDR(raw.value, 'base64'));
-  } catch {
-    value = raw.value;
-  }
+  const topics = raw.topic.map(decodeScVal);
+  const value = decodeScVal(raw.value);
 
   return {
     id: raw.id,
     ledger: raw.ledger,
     ledgerClosedAt: raw.ledgerClosedAt,
-    contractId: raw.contractId,
+    contractId: raw.contractId?.toString() ?? '',
     type: raw.type,
     topics,
     value,
     txHash: raw.txHash,
-    pagingToken: raw.pagingToken,
+    pagingToken: raw.id,
   };
 }
 
@@ -167,9 +155,7 @@ export async function fetchContractStorage(contractId: string): Promise<StorageE
   try {
     const instanceKey = xdr.LedgerKey.contractData(
       new xdr.LedgerKeyContractData({
-        contract: xdr.ScAddress.scAddressTypeContract(
-          xdr.Hash.fromXDR(Buffer.from(contractId.replace(/^C/, ''), 'base64'))
-        ),
+        contract: Address.fromString(contractId).toScAddress(),
         key: xdr.ScVal.scvLedgerKeyContractInstance(),
         durability: xdr.ContractDataDurability.persistent(),
       })

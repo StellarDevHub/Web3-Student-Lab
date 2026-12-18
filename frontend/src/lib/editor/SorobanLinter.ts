@@ -152,8 +152,7 @@ export function createSorobanLinter(options: SorobanLinterOptions): SorobanLinte
                 {
                   resource: model.uri,
                   versionId: model.getVersionId(),
-                  edits: [
-                    {
+                  textEdit: {
                       range: new monacoApi.Range(
                         fix.range.startLine,
                         fix.range.startColumn,
@@ -161,8 +160,7 @@ export function createSorobanLinter(options: SorobanLinterOptions): SorobanLinte
                         fix.range.endColumn
                       ),
                       text: fix.newText,
-                    },
-                  ],
+                  },
                 },
               ],
             },

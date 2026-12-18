@@ -2,11 +2,22 @@ name: Comprehensive CI Pipeline
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: ["main", "master"]
   pull_request:
-    branches: [ "main", "master" ]
+    branches: ["main", "master"]
 
 jobs:
+  malware-scan:
+    name: Wave Security & Malware Indicator Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Run Malware Indicator Scanner
+        run: |
+          chmod +x scripts/scan-malicious-indicators.sh
+          ./scripts/scan-malicious-indicators.sh
+
   backend:
     name: Backend Build & Test
     runs-on: ubuntu-latest
@@ -18,7 +29,7 @@ jobs:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: test_db
         options: >-
-          --health-cmd "pg_isready -U test"
+          --health-cmd "pg_isready -U test -d test_db"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -36,11 +47,13 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
+          node-version: "22"
+          cache: "npm"
           cache-dependency-path: backend/package-lock.json
       - name: Install dependencies
         working-directory: ./backend
@@ -58,42 +71,48 @@ jobs:
         run: |
           PGPASSWORD=test psql -h localhost -U test -d test_db \
             -c "CREATE DATABASE shadow_db;"
+          PGPASSWORD=test psql -h localhost -U test -d test_db \
+            -c "CREATE DATABASE drift_db;"
       - name: Prisma Generate & Migrate
         working-directory: ./backend
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db
+          JWT_SECRET: test-jwt-secret-for-ci-testing-purposes-only-do-not-use-in-production
+          REDIS_URL: redis://localhost:6379
+          NODE_ENV: test
         run: |
           npx prisma generate
-          npx prisma migrate deploy
+          npm run migration:deploy:locked
       - name: Test Migration Rollbacks
         working-directory: ./backend
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db
           SHADOW_DATABASE_URL: postgresql://test:test@localhost:5432/shadow_db
         run: npm run test:migrations
-      - name: Detect schema/migration drift
-        # Reporting only, not yet a merge gate: schema.prisma has
-        # substantial pre-existing drift from the migration history
-        # (see PR description) that a single PR shouldn't be blocked on
-        # resolving. Once that backlog is cleared with a dedicated
-        # migration, remove `continue-on-error` so future drift fails CI.
+      - name: Verify schema drift & migration rollbacks (shadow DB)
+        # Applies every migration sequentially to a clean drift_db, rolls
+        # each one back and checks the schema is restored exactly, then
+        # compares the result against schema.prisma. Fails CI on any drift.
         working-directory: ./backend
-        continue-on-error: true
         env:
-          DATABASE_URL: postgresql://test:test@localhost:5432/test_db
+          DRIFT_DATABASE_URL: postgresql://test:test@localhost:5432/drift_db
           SHADOW_DATABASE_URL: postgresql://test:test@localhost:5432/shadow_db
-        run: |
-          npx prisma migrate diff \
-            --from-config-datasource \
-            --to-schema prisma/schema.prisma \
-            --exit-code
+          SCHEMA_DRIFT_REPORT: schema-drift-report.md
+        run: npm run schema:verify-drift
+      - name: Upload schema drift report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: schema-drift-report
+          path: backend/schema-drift-report.md
+          retention-days: 30
       - name: Run tests
         working-directory: ./backend
         env:
           NODE_ENV: test
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db
           REDIS_URL: redis://localhost:6379
-          JWT_SECRET: test-jwt-secret
+          JWT_SECRET: test-jwt-secret-for-ci-testing-purposes-only-do-not-use-in-production
           GITHUB_CLIENT_ID: test-github-client-id
           GITHUB_CLIENT_SECRET: test-github-client-secret
           GITHUB_REDIRECT_URI: http://localhost:8080/api/v1/oauth/github/callback
@@ -122,12 +141,15 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "22"
       - name: Install dependencies
         working-directory: ./frontend
         run: npm ci --legacy-peer-deps
       - name: Build
         working-directory: ./frontend
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:8080/api/v1
+          NEXT_PUBLIC_WS_URL: ws://localhost:8080
         run: npm run build
       - name: Dependency audit (frontend)
         working-directory: ./frontend
@@ -171,7 +193,28 @@ jobs:
         run: cargo build --workspace
       - name: Audit dependencies
         working-directory: ./contracts
-        run: cargo audit --deny warnings --ignore RUSTSEC-2024-0436
+        # These advisories affect transitive crates in the Soroban SDK's
+        # current dependency graph and do not have compatible upstream fixes
+        # at the pinned SDK version. Revisit as part of the next SDK upgrade.
+        run: >-
+          cargo audit --deny warnings
+          --ignore RUSTSEC-2024-0436
+          --ignore RUSTSEC-2026-0387
+          --ignore RUSTSEC-2026-0543
+          --ignore RUSTSEC-2026-0574
+          --ignore RUSTSEC-2026-0575
+          --ignore RUSTSEC-2026-0576
+          --ignore RUSTSEC-2026-0577
+          --ignore RUSTSEC-2026-0578
+          --ignore RUSTSEC-2026-0579
+          --ignore RUSTSEC-2026-0580
+          --ignore RUSTSEC-2026-0581
+          --ignore RUSTSEC-2026-0582
+          --ignore RUSTSEC-2026-0620
+          --ignore RUSTSEC-2026-0649
+          --ignore RUSTSEC-2026-0650
+          --ignore RUSTSEC-2026-0659
+          --no-yanked
       - name: Test (workspace + all targets)
         working-directory: ./contracts
         env:
@@ -186,14 +229,20 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.97.1
         with:
           components: clippy
       - name: Install SQLite headers
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev pkg-config libssl-dev
+      # The indexer crate is a member of the root Cargo workspace, so builds
+      # resolve to the repo-root `target/` even when run from ./indexer.
       - name: Cache cargo registry
         uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
       - name: Clippy
+        working-directory: ./indexer
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
+        working-directory: ./indexer
         run: cargo test --workspace

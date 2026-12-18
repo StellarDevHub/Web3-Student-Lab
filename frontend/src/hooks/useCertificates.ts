@@ -18,6 +18,8 @@ export interface Certificate {
   studentId?: string;
   issuedAt?: string;
   txHash?: string;
+  contractAddress?: string;
+  network?: string;
   status?: 'pending' | 'issued' | 'revoked';
   [key: string]: unknown;
 }
@@ -38,12 +40,7 @@ export function useCertificates(studentId?: string): UseQueryResult<Certificates
     queryKey: queryKeys.certificates.list(studentId),
     queryFn: () => fetchCertificates(studentId),
     enabled: Boolean(studentId),
-    placeholderData: (cache) => {
-      const existing = cache.getQueriesData<CertificatesResponse>(
-        queryKeys.certificates.list(),
-      );
-      return existing;
-    },
+    placeholderData: (previousData) => previousData,
   });
 }
 
@@ -67,7 +64,7 @@ export function useIssueCertificate(): UseMutationResult<
     IssueCertificateVariables,
     { previousList?: CertificatesResponse }
   >({
-    mutationFk: async (variables) => {
+    mutationFn: async (variables) => {
       const { data } = await axios.post<Certificate>('/api/certificates', variables);
       return data;
     },
@@ -102,11 +99,7 @@ export function useIssueCertificate(): UseMutationResult<
         );
       }
     },
-    onSettled: (_data, _variables, context) => {
-      if (context?.previousList) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.certificates.all });
-      }
-    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.certificates.all }),
   });
 }
 

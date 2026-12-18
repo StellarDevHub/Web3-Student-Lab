@@ -18,7 +18,7 @@ export interface ConflictPatch {
 class ConflictManager {
   private conflicts: Map<string, ConflictInfo> = new Map();
   private listeners: Set<(conflicts: ConflictInfo[]) => void> = new Set();
-  private dmp: DiffMatchPatch;
+  private dmp: InstanceType<typeof DiffMatchPatch>;
 
   constructor() {
     this.dmp = new DiffMatchPatch();

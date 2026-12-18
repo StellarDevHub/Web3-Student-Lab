@@ -6,6 +6,7 @@ import {
   Confirmation,
   ValidationResult,
   CourseWithPrerequisites,
+  EnrollmentWizardState,
 } from './types';
 
 export const validationRules = {

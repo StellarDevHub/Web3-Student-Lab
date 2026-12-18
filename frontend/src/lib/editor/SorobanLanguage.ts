@@ -194,7 +194,7 @@ const rustPrimitiveTypes = [
   'Option', 'Result', 'String', 'Vec', 'Box',
 ];
 
-function buildRustMonarchTokenizer() {
+function buildRustMonarchTokenizer(): monaco.languages.IMonarchLanguage {
   return {
     defaultToken: '',
     tokenPostfix: '.rust',
@@ -373,6 +373,7 @@ export function registerSorobanCodeActions(monacoApi: typeof monaco) {
                 edits: [
                   {
                     resource: model.uri,
+                    versionId: model.getVersionId(),
                     textEdit: {
                       range: new monacoApi.Range(
                         marker.startLineNumber,
@@ -407,6 +408,7 @@ export function registerSorobanCodeActions(monacoApi: typeof monaco) {
                 edits: [
                   {
                     resource: model.uri,
+                    versionId: model.getVersionId(),
                     textEdit: {
                       range: new monacoApi.Range(
                         marker.startLineNumber,

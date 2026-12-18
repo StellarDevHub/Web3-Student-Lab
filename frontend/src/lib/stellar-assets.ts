@@ -56,7 +56,7 @@ export const getAssetsByIssuer = async (issuer: string): Promise<StellarAssetInf
       assetInfos.push({
         code: record.asset_code,
         issuer: record.asset_issuer,
-        supply: record.amount,
+        supply: (record as typeof record & { amount?: string }).amount ?? '0',
         clawbackEnabled: record.flags.auth_clawback_enabled || false,
         authRequired: record.flags.auth_required || false,
         authRevocable: record.flags.auth_revocable || false,
@@ -79,16 +79,26 @@ export const getTrustlinesForAsset = async (
   assetIssuer: string
 ): Promise<StellarTrustlineInfo[]> => {
   try {
-    // Get all accounts that have trustlines for this asset
-    const trustlines = await server.trustlines().forAsset(new Asset(assetCode, assetIssuer)).call();
-
-    return trustlines.records.map((record) => ({
-      accountId: record.account_id,
-      balance: record.balance,
-      limit: record.limit,
-      authorized: record.authorized || false,
-      authorizedToMaintainLiabilities: record.authorized_to_maintain_liabilities || false,
-    }));
+    // Horizon exposes trustlines through account balances filtered by asset.
+    const url = new URL('/accounts', HORIZON_URL);
+    url.searchParams.set('asset', `${assetCode}:${assetIssuer}`);
+    url.searchParams.set('limit', '200');
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Horizon account lookup failed (${response.status})`);
+    const result = (await response.json()) as {
+      _embedded?: { records?: Array<{ id: string; balances?: Array<Record<string, unknown>> }> };
+    };
+    return (result._embedded?.records ?? []).flatMap((account) =>
+      (account.balances ?? [])
+        .filter((balance) => balance.asset_code === assetCode && balance.asset_issuer === assetIssuer)
+        .map((balance) => ({
+          accountId: account.id,
+          balance: String(balance.balance ?? '0'),
+          limit: String(balance.limit ?? '0'),
+          authorized: Boolean(balance.is_authorized),
+          authorizedToMaintainLiabilities: Boolean(balance.is_authorized_to_maintain_liabilities),
+        })),
+    );
   } catch (error) {
     console.error('Error fetching trustlines:', error);
     return [];
@@ -112,20 +122,20 @@ export const buildUpdateFlagsTransaction = async (
 
     const setOptionsOp = Operation.setOptions({
       // Set flags based on parameters
-      setFlags: [
+      setFlags: ([
         ...(flags.authRequired ? [AuthRequiredFlag] : []),
         ...(flags.authRevocable ? [AuthRevocableFlag] : []),
         ...(flags.clawbackEnabled ? [AuthClawbackEnabledFlag] : []),
-      ],
-      clearFlags: [
+      ].reduce<number>((mask, flag) => mask | flag, 0)) as import('@stellar/stellar-sdk').AuthFlag,
+      clearFlags: ([
         ...(!flags.authRequired ? [AuthRequiredFlag] : []),
         ...(!flags.authRevocable ? [AuthRevocableFlag] : []),
         ...(!flags.clawbackEnabled ? [AuthClawbackEnabledFlag] : []),
-      ],
+      ].reduce<number>((mask, flag) => mask | flag, 0)) as import('@stellar/stellar-sdk').AuthFlag,
     });
 
     const transaction = new TransactionBuilder(issuerAccount, {
-      fee: await server.fetchBaseFee(),
+      fee: String(await server.fetchBaseFee()),
       networkPassphrase: Networks.TESTNET,
     })
       .addOperation(setOptionsOp)
@@ -158,7 +168,7 @@ export const buildClawbackTransaction = async (
     });
 
     const transaction = new TransactionBuilder(issuerAccount, {
-      fee: await server.fetchBaseFee(),
+      fee: String(await server.fetchBaseFee()),
       networkPassphrase: Networks.TESTNET,
     })
       .addOperation(clawbackOp)
@@ -179,7 +189,7 @@ export const buildClawbackTransaction = async (
  */
 export const submitTransaction = async (
   xdr: string
-): Promise<Horizon.SubmitTransactionResponse> => {
+): Promise<Awaited<ReturnType<typeof server.submitTransaction>>> => {
   try {
     const transaction = TransactionBuilder.fromXDR(xdr, Networks.TESTNET);
     const result = await server.submitTransaction(transaction);
@@ -211,7 +221,7 @@ export const buildRevokeTrustlineTransaction = async (
     });
 
     const transaction = new TransactionBuilder(issuerAccount, {
-      fee: await server.fetchBaseFee(),
+      fee: String(await server.fetchBaseFee()),
       networkPassphrase: Networks.TESTNET,
     })
       .addOperation(revokeOp)
@@ -248,7 +258,7 @@ export const buildGrantTrustlineTransaction = async (
     });
 
     const transaction = new TransactionBuilder(issuerAccount, {
-      fee: await server.fetchBaseFee(),
+      fee: String(await server.fetchBaseFee()),
       networkPassphrase: Networks.TESTNET,
     })
       .addOperation(grantOp)

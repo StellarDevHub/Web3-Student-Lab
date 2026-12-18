@@ -23,6 +23,7 @@ interface EnrollmentWizardProps {
   coursePrerequisites?: string[];
   completedCourseIds?: string[];
   onComplete?: (enrollment: Enrollment) => void;
+  onCancel?: () => void;
 }
 
 export function EnrollmentWizard({
@@ -33,6 +34,7 @@ export function EnrollmentWizard({
   coursePrerequisites = [],
   completedCourseIds = [],
   onComplete,
+  onCancel,
 }: EnrollmentWizardProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -305,6 +307,7 @@ export function EnrollmentWizard({
                 isFirstStep={wizard.isFirstStep}
                 isLastStep={wizard.isLastStep}
                 onBack={wizard.prevStep}
+                onCancel={onCancel}
                 onNext={() => {
                   const result = wizard.validateCurrentStep();
                   if (!result.isValid) {

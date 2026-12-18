@@ -212,7 +212,6 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
         const app = new Str(t);
         // Str.getPublicKey(path) returns { publicKey, rawPublicKey }
         const result = await withTimeout(
-          // @ts-expect-error - Str types may vary by version
           app.getPublicKey(path),
           CONNECT_TIMEOUT_MS,
           'Device did not respond. Please keep the Stellar app open.'
@@ -220,14 +219,12 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
 
         // Normalize response shape across versions
         const addr: string | null =
-          (result as { publicKey?: string; address?: string })?.publicKey ??
-          (result as { publicKey?: string })?.publicKey ??
-          (result as { address?: string })?.address ??
-          null;
+          (result as unknown as { publicKey?: string; address?: string })?.publicKey ??
+          (result as unknown as { address?: string })?.address ?? null;
         // For Stellar, address is G... string; publicKey is ed25519 32 bytes hex
-        const gAddress = addr ?? (result as string) ?? null;
+        const gAddress = addr ?? (typeof result === 'string' ? result : null);
 
-        setTransport(t);
+        setTransport(t as TransportWebHID | TransportWebUSB);
         setTransportType(type);
         setAddress(gAddress);
         setPublicKey(gAddress);
@@ -236,7 +233,6 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
         setDevicePrompt(null);
 
         // Attach disconnect listener for graceful handling
-        // @ts-expect-error - transport events not typed
         t.on?.('disconnect', () => {
           setTransport(null);
           setTransportType(null);
@@ -265,7 +261,6 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
     if (!transport) return;
     setIsBusy(true);
     try {
-      // @ts-expect-error - close exists on both transports
       await transport.close();
       setTransport(null);
       setTransportType(null);
@@ -300,7 +295,6 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
           const path = getStellarDerivationPath(i);
           try {
             const res = await withTimeout(
-              // @ts-expect-error - Str types
               app.getPublicKey(path),
               15000,
               `Timeout discovering account ${i}`
@@ -390,7 +384,7 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
           'Signing timed out. Please confirm on the device within 60 seconds.'
         );
         const signature: string | null =
-          (result as { signature?: string })?.signature ??
+          (result as unknown as { signature?: string })?.signature ??
           (typeof result === 'string' ? result : null) ??
           null;
 
@@ -437,7 +431,7 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
           SIGN_TIMEOUT_MS,
           'Signing timed out.'
         );
-        const sig = (result as { signature?: string })?.signature ?? null;
+        const sig = (result as unknown as { signature?: string })?.signature ?? null;
         if (sig) return sig;
         // Fallback: return hex of hash + signature placeholder for compat
         return `0x${Array.from(new Uint8Array(hashBuffer))

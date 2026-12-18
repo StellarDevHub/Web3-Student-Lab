@@ -43,6 +43,10 @@ export class KmsStellarSigner {
   private masterPublicKey?: string;
   private fallbackKeypair?: Keypair;
   private useKms: boolean;
+
+  public async refreshSequence(): Promise<void> {
+    // Sequence numbers are queried fresh per fee-bump transaction.
+  }
   private readonly signingAlgorithm: SigningAlgorithmSpec;
   private readonly requireKms: boolean;
 
@@ -61,13 +65,14 @@ export class KmsStellarSigner {
     // Use software fallback in development/test unless USE_KMS_SIGNER is explicitly true.
     const forceKms = process.env.USE_KMS_SIGNER === 'true';
     this.useKms = Boolean(
-      this.kmsKeyId && (forceKms || (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test')),
+      this.kmsKeyId &&
+      (forceKms || (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test'))
     );
 
     if (!this.useKms && this.requireKms) {
       throw new Error(
         'AWS KMS signing is required but no usable AWS_KMS_KEY_ID was configured. ' +
-          'Set AWS_KMS_KEY_ID (and PLATFORM_MASTER_PUBLIC_KEY) or disable KMS_REQUIRED.',
+          'Set AWS_KMS_KEY_ID (and PLATFORM_MASTER_PUBLIC_KEY) or disable KMS_REQUIRED.'
       );
     }
 
@@ -87,7 +92,9 @@ export class KmsStellarSigner {
         // Random keypair strictly for development/testing environments.
         this.fallbackKeypair = Keypair.random();
       }
-      logger.info('Using local software Keypair signer fallback strictly for development/testing environment');
+      logger.info(
+        'Using local software Keypair signer fallback strictly for development/testing environment'
+      );
     }
   }
 
@@ -129,7 +136,7 @@ export class KmsStellarSigner {
         logger.info(
           `AWS KMS Sign CloudTrail audit event recorded for keyId=${this.kmsKeyId}, hash=${hash
             .toString('hex')
-            .substring(0, 16)}...`,
+            .substring(0, 16)}...`
         );
 
         return Buffer.from(response.Signature);
@@ -153,20 +160,25 @@ export class KmsStellarSigner {
    */
   public async signTransaction<T extends KmsSignableTransaction>(
     transaction: T,
-    purpose = 'transaction',
+    purpose = 'transaction'
   ): Promise<T> {
     const hash = transaction.hash();
     const signature = await this.signTransactionHash(hash);
+    if (!signature || signature.length === 0) {
+      throw new Error(`KMS signing produced an empty signature for ${purpose}`);
+    }
 
     if (signature.length !== STELLAR_ED25519_SIGNATURE_BYTES) {
       throw new Error(
         `KMS returned a ${signature.length}-byte signature; Stellar requires ${STELLAR_ED25519_SIGNATURE_BYTES}-byte ` +
-          'Ed25519 signatures. Ensure the KMS key spec is ECC_NIST_EDWARDS25519 and the algorithm is ED25519_SHA_512.',
+          'Ed25519 signatures. Ensure the KMS key spec is ECC_NIST_EDWARDS25519 and the algorithm is ED25519_SHA_512.'
       );
     }
 
     transaction.addSignature(this.getPublicKey(), signature);
-    logger.info(`Attached KMS ${purpose} signature for public key ${this.getPublicKey().substring(0, 8)}...`);
+    logger.info(
+      `Attached KMS ${purpose} signature for public key ${this.getPublicKey().substring(0, 8)}...`
+    );
     return transaction;
   }
 }

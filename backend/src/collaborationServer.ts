@@ -1,56 +1,70 @@
 import './instrumentation.js';
 import http from 'http';
-import { WebSocketServer, WebSocket } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
+import { YjsDocumentManager } from './services/yjsDocumentManager.js';
 
 const port = process.env.WS_PORT || 1234;
+const HEARTBEAT_INTERVAL_MS = parseInt(process.env.WS_HEARTBEAT_INTERVAL_MS || '30000', 10);
+const HEARTBEAT_TIMEOUT_MS = 5_000;
+const MAX_PAYLOAD_BYTES = parseInt(process.env.WS_MAX_PAYLOAD_BYTES || String(10 * 1024 * 1024), 10);
+const ROOM_NAME_PATTERN = /^[\w\-.:/]{1,200}$/;
 
-interface RoomPresence {
-  clients: Set<WebSocket>;
-  roomName: string;
-}
-
-const roomPresenceMap = new Map<string, RoomPresence>();
+const documents = new YjsDocumentManager();
 
 const server = http.createServer((request, response) => {
   if (request.url === '/health') {
+    const { rooms, connections } = documents.stats();
     response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify({ status: 'ok', activeRooms: roomPresenceMap.size }));
+    response.end(
+      JSON.stringify({
+        status: 'ok',
+        activeRooms: rooms,
+        connections,
+        heapUsedMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
+      })
+    );
     return;
   }
   response.writeHead(200, { 'Content-Type': 'text/plain' });
   response.end('Y-Websocket Collaboration Server is running');
 });
 
-const wss = new WebSocketServer({ server });
+// perMessageDeflate is disabled: Yjs updates are already compact binary and
+// per-socket zlib contexts dominate memory at thousands of connections.
+const wss = new WebSocketServer({ server, perMessageDeflate: false, maxPayload: MAX_PAYLOAD_BYTES });
 
 wss.on('connection', (conn: WebSocket, req) => {
   const url = new URL(req?.url || '/', `http://${req?.headers.host || 'localhost'}`);
-  const roomName = url.pathname.replace(/^\//, '') || 'default';
-
-  // Real-time room presence tracking
-  if (!roomPresenceMap.has(roomName)) {
-    roomPresenceMap.set(roomName, { clients: new Set(), roomName });
+  let roomName = '';
+  try {
+    roomName = decodeURIComponent(url.pathname.replace(/^\//, '')) || 'default';
+  } catch {
+    // fall through to the invalid-name rejection below
   }
 
-  const room = roomPresenceMap.get(roomName)!;
-  room.clients.add(conn);
+  if (!ROOM_NAME_PATTERN.test(roomName)) {
+    conn.close(1008, 'invalid room name');
+    return;
+  }
 
-  // Broadcast presence count update to connected room clients
-  const broadcastPresence = () => {
-    const presencePayload = JSON.stringify({
-      type: 'presence_update',
-      roomName,
-      activeUsers: room.clients.size,
-    });
+  void documents.setupConnection(conn, roomName);
+});
 
-    room.clients.forEach((client) => {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(presencePayload);
-      }
-    });
-  };
+// Terminate sockets that stopped answering pings so their rooms get released.
+const heartbeat = setInterval(() => {
+  wss.clients.forEach((conn) => {
+    if (conn.readyState !== WebSocket.OPEN) return;
 
-  broadcastPresence();
+    const cleanup = () => {
+      clearTimeout(pongTimeout);
+      conn.off('pong', onPong);
+      conn.off('close', cleanup);
+    };
+    const onPong = () => cleanup();
+    const pongTimeout = setTimeout(() => {
+      cleanup();
+      conn.terminate();
+    }, HEARTBEAT_TIMEOUT_MS);
 
   const onMessage = (message: Buffer | ArrayBuffer | Buffer[]) => {
     // Relay room synchronization messages to all room peers

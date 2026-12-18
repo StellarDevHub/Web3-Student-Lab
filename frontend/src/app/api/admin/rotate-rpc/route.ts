@@ -22,7 +22,10 @@ export async function POST() {
   for (const [net, list] of Object.entries(rpcs)) {
     const results = await Promise.all((list as string[]).map((u) => ping(u)));
     // sort by latency asc, filter ok
-    const ok = results.filter(r => r.ok && r.latency != null).sort((a,b) => a.latency - b.latency).map(r=>r.url);
+    const ok = results
+      .filter((result): result is typeof result & { latency: number } => result.ok && result.latency !== null)
+      .sort((a, b) => a.latency - b.latency)
+      .map((result) => result.url);
     const fallback = (list as string[]).filter(u => !ok.includes(u));
     newRpcs[net] = [...ok, ...fallback];
   }
