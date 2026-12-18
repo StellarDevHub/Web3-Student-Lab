@@ -1,32 +1,4 @@
-/**
- * GraphQL over WebSocket server — BE-007
- *
- * Serves the full schema over two transports from one HTTP server:
- *   - HTTP POST /graphql → Apollo Server (queries & mutations)
- *   - WS /graphql        → graphql-ws (subscriptions; queries/mutations too)
- *
- * Both transports share one executable schema, so the subscription resolvers
- * in `graphql/resolvers/subscriptionResolvers.ts` are live on either.
- *
- * Connection lifecycle:
- *   - Authentication: `connection_init` must carry a JWT access token in
- *     `connectionParams.authorization` (or `.token`). Missing, invalid,
- *     expired or revoked tokens are rejected with close code 4403 before any
- *     operation is accepted; sockets that never send `connection_init` are
- *     closed after `connectionInitWaitTimeout`.
- *   - Token expiry: an authenticated socket is closed with 4401 when its
- *     token expires, so a revoked session cannot keep listening forever.
- *   - Liveness: the server pings every `keepAliveMs` and terminates sockets
- *     that stop answering, which in turn fires `onClose`.
- *   - Cleanup: on `complete` or socket close graphql-ws calls `return()` on
- *     every active subscription iterator, which unregisters its pub/sub
- *     listener immediately (see graphql/pubsub.ts).
- *
- * Run standalone with `npm run collab:graphql`.
- */
-
-import { makeExecutableSchema } from '@graphql-tools/schema';
-import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHttpServer';
+import './instrumentation.js';
 import express from 'express';
 import { execute, subscribe, validate, type ExecutionArgs, type GraphQLSchema } from 'graphql';
 import { useServer } from 'graphql-ws/use/ws';
@@ -38,33 +10,13 @@ import { resolveUserFromToken, type GraphQLUser } from './graphql/context.js';
 import { resolvers } from './graphql/resolvers.js';
 import { typeDefs } from './graphql/schema.js';
 import { graphQLMiddleware } from './graphql/server.js';
-import { complexityLimitRule, depthLimitRule } from './graphql/validationRules.js';
-import logger from './utils/logger.js';
+import { depthLimitRule } from './graphql/validationRules.js';
+import { PubSub } from './graphql/pubSub.js';
+import config from './config/env.config.js';
 
 const MAX_DEPTH = config.graphql?.maxDepth ?? 6;
-const MAX_COMPLEXITY = config.graphql?.maxComplexity ?? 500;
-const HEARTBEAT_TIMEOUT_MS = 5_000;
 
-/** Close codes (4400-4499 are reserved by graphql-ws for application use). */
-export const WS_CLOSE_UNAUTHORIZED = 4403;
-export const WS_CLOSE_TOKEN_EXPIRED = 4401;
-
-export interface GraphqlWsServerOptions {
-  port?: number;
-  /** Ping interval used to detect and drop dead sockets. */
-  keepAliveMs?: number;
-  /** How long a socket may stay open without sending `connection_init`. */
-  connectionInitWaitTimeoutMs?: number;
-  schema?: GraphQLSchema;
-}
-
-export interface GraphqlWsServerHandle {
-  httpServer: http.Server;
-  wsServer: WebSocketServer;
-  port: number;
-  stats: () => { connections: number; sockets: number };
-  close: () => Promise<void>;
-}
+const pubsub = new PubSub();
 
 type ConnectionExtra = { user: GraphQLUser; expiryTimer: NodeJS.Timeout };
 
