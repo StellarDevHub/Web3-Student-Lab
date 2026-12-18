@@ -27,8 +27,14 @@ kind: Ingress
 metadata:
   name: backend-stable
   namespace: production
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
 spec:
   ingressClassName: nginx
+  tls:
+    - hosts:
+        - api.web3studentlab.com
+      secretName: web3-lab-tls
   rules:
     - host: api.web3studentlab.com
       http:

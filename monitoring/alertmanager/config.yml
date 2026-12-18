@@ -12,7 +12,7 @@ global:
 
 route:
   receiver: warnings-webhook
-  group_by: ["alertname", "service"]
+  group_by: ["alertname", "service", "queue", "datname"]
   group_wait: 10s
   group_interval: 1m
   repeat_interval: 4h
@@ -31,7 +31,7 @@ receivers:
     pagerduty_configs:
       - routing_key_file: /etc/alertmanager/secrets/pagerduty_routing_key
         severity: "{{ .CommonLabels.severity }}"
-        description: "{{ .CommonAnnotations.summary }}"
+        description: '{{ range .Alerts }}{{ .Labels.alertname }}: {{ .Annotations.summary }}{{ "\n" }}{{ end }}'
         send_resolved: true
         details:
           runbook: "{{ .CommonAnnotations.runbook_url }}"

@@ -43,6 +43,10 @@
     "chart.js": "^4.5.1",
     "clsx": "^2.1.1",
     "d3": "^7.9.0",
+    "d3-force": "^3.0.0",
+    "d3-scale": "^4.0.2",
+    "d3-selection": "^3.0.0",
+    "d3-shape": "^3.2.0",
     "date-fns": "^4.1.0",
     "diff-match-patch": "^1.0.5",
     "ethers": "^6.16.0",
@@ -72,6 +76,7 @@
     "recharts": "^3.10.1",
     "rehype-slug": "^6.0.0",
     "remark-gfm": "^4.0.1",
+    "sharp": "^0.35.5",
     "snarkjs": "^0.7.5",
     "socket.io-client": "^4.8.3",
     "tailwind-merge": "^3.5.0",
@@ -98,6 +103,10 @@
     "@testing-library/react": "15.0.7",
     "@testing-library/user-event": "14.6.7",
     "@types/d3": "^7.4.3",
+    "@types/d3-force": "^3.0.10",
+    "@types/d3-scale": "^4.0.9",
+    "@types/d3-selection": "^3.0.11",
+    "@types/d3-shape": "^3.2.0",
     "@types/diff-match-patch": "^1.0.36",
     "@types/jest-axe": "3.5.9",
     "@types/node": "^20",
@@ -121,7 +130,8 @@
     "tailwindcss": "^4",
     "typescript": "^6",
     "vite": "5.4.19",
-    "vitest": "^1.6.0"
+    "vitest": "^1.6.0",
+    "vscode-languageclient": "^9.0.1"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
