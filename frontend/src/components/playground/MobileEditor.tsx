@@ -13,9 +13,12 @@ import { ChevronRight, FileText, GripVertical, Keyboard, Maximize2, Minimize2 } 
 import type { editor } from 'monaco-editor';
 import dynamic from 'next/dynamic';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import '@/lib/editor/monaco-loader';
 
-const Editor = dynamic(() => import('@monaco-editor/react'), {
-  ssr: false,
+const Editor = dynamic(
+  () => import('@/lib/editor/monaco-loader').then(() => import('@monaco-editor/react')),
+  {
+    ssr: false,
   loading: () => (
     <div className="flex h-full w-full items-center justify-center bg-zinc-950 text-zinc-500">
       <div className="flex flex-col items-center gap-4">
@@ -89,11 +92,11 @@ function getPrefersReducedMotion(): boolean {
 function isMobileDevice(): boolean {
   if (typeof window === 'undefined') return false;
   return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
-    (navigator.maxTouchPoints && navigator.maxTouchPoints > 1);
+    navigator.maxTouchPoints > 1;
 }
 
 function getVisualViewportHeight(): number {
-  if (typeof window === 'undefined') return window.innerHeight;
+  if (typeof window === 'undefined') return 0;
   return window.visualViewport?.height ?? window.innerHeight;
 }
 
@@ -239,7 +242,6 @@ export const MobileEditor: React.FC<MobileEditorProps> = ({
     if (!position) return;
 
     editorInstance.executeEdits('mobile-accessory', [{
-      identifier: { major: 1, minor: 1 },
       range: new (window as any).monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column),
       text: symbol,
       forceMoveMarkers: true,
@@ -261,7 +263,7 @@ export const MobileEditor: React.FC<MobileEditorProps> = ({
 
     const monaco = (window as any).monaco;
     if (monaco) {
-      const position = editorInstance.getPositionAt({ x, y });
+      const position = editorInstance.getTargetAtClientPoint(touch.clientX, touch.clientY)?.position;
       if (position) {
         editorInstance.setPosition(position);
       }
@@ -280,7 +282,7 @@ export const MobileEditor: React.FC<MobileEditorProps> = ({
 
     const monaco = (window as any).monaco;
     if (monaco) {
-      const position = editorInstance.getPositionAt({ x, y });
+      const position = editorInstance.getTargetAtClientPoint(touch.clientX, touch.clientY)?.position;
       if (position) {
         editorInstance.setPosition(position);
       }
@@ -525,7 +527,6 @@ export const MobileEditor: React.FC<MobileEditorProps> = ({
               scrollBeyondLastLine: false,
               smoothScrolling: !prefersReducedMotion,
               wordWrap: 'on',
-              touchEnabled: true,
               contextmenu: false,
             }}
           />

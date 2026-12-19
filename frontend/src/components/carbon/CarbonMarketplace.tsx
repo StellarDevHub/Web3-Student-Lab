@@ -283,7 +283,7 @@ export default function CarbonMarketplace() {
     // Update credits status
     const updatedCredits = credits.map((c) =>
       selectedCreditsToRetire.includes(c.token_id)
-        ? { ...c, retired: true, retirement_timestamp: Date.now(), retirement_reason }
+        ? { ...c, retired: true, retirement_timestamp: Date.now(), retirement_reason: retirementReason }
         : c
     );
     setCredits(updatedCredits);

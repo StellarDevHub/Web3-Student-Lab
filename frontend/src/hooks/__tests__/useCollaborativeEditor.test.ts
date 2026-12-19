@@ -209,7 +209,7 @@ describe('useCollaborativeEditor', () => {
     // Emit an update from the "local" side while offline so the queue has items
     const doc = result.current.doc!;
     const update = Y.encodeStateAsUpdate(doc);
-    doc.emit('update', [update, null]); // origin != provider → gets queued
+    doc.emit('update', [update, null, doc, {} as Y.Transaction]); // origin != provider → gets queued
 
     // Simulate remote vector changing by modifying the doc from the "remote" side
     // before reconnecting.

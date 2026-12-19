@@ -7,6 +7,9 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// Production runtime connects via PgBouncer in transaction pooling mode
+// (DATABASE_URL with ?pgbouncer=true), while Prisma migrations use DIRECT_URL
+// (configured in backend/prisma.config.ts) to bypass PgBouncer (BE-080).
 datasource db {
   provider = "postgresql"
 }
@@ -39,8 +42,11 @@ model Student {
   ideas            Idea[]
   votes            Vote[]
   passkeyCredentials PasskeyCredential[]
+  webauthnCredentials WebAuthnCredential[]
   hashSimulations  HashSimulation[]
   subscriptions    Subscription[]
+  submissions      ExerciseSubmission[]
+  similarityFlagsAsSubject ExerciseSimilarityFlag[] @relation("SimilaritySubject")
 
   @@index([workspaceId, email])
   @@index([firstName, lastName])
@@ -66,6 +72,53 @@ model PasskeyCredential {
 
   @@index([userId])
   @@map("passkey_credentials")
+}
+
+/// FIDO2/WebAuthn passkey bound to a student (BE-008).
+model WebAuthnCredential {
+  id                String    @id @default(cuid())
+  studentId         String
+  /// base64url credential ID chosen by the authenticator
+  credentialId      String    @unique
+  /// COSE_Key-encoded credential public key
+  publicKey         Bytes
+  /// COSE algorithm identifier (-7 ES256, -8 EdDSA, -257 RS256, ...)
+  algorithm         Int
+  /// Authenticator signature counter (uint32, hence BigInt)
+  signCount         BigInt    @default(0)
+  transports        String[]  @default([])
+  aaguid            String?
+  attestationFormat String
+  /// none | self | basic
+  attestationType   String
+  userVerified      Boolean   @default(false)
+  backupEligible    Boolean   @default(false)
+  backedUp          Boolean   @default(false)
+  deviceName        String?
+  /// Set when a signature-counter regression indicates a cloned authenticator; the credential is then refused
+  cloneDetectedAt   DateTime?
+  createdAt         DateTime  @default(now())
+  lastUsedAt        DateTime?
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@map("webauthn_credentials")
+}
+
+/// Single-use WebAuthn challenge nonce with a 60-second TTL (BE-008).
+model WebAuthnChallenge {
+  id        String   @id @default(cuid())
+  /// base64url-encoded 32-byte random nonce
+  challenge String   @unique
+  /// registration | authentication
+  ceremony  String
+  studentId String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("webauthn_challenges")
 }
 
 model OAuthState {
@@ -157,12 +210,12 @@ model CertificateVerificationEvent {
 }
 
 model MerkleCohortRoot {
-  cohortId   String   @id
-  rootHash   String
-  anchoredAt DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  cohortId   String    @id @map("cohort_id")
+  rootHash   String    @map("root_hash")
+  anchoredAt DateTime? @default(now()) @map("anchored_at") @db.Timestamp(6)
+  updatedAt  DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
 
-  @@index([cohortId])
+  @@index([cohortId], map: "idx_merkle_cohort_roots_cohort_id")
   @@map("merkle_cohort_roots")
 }
 
@@ -182,6 +235,62 @@ model Enrollment {
   @@index([courseId])
   @@index([status])
   @@map("enrollments")
+}
+
+model PeerReviewAssignment {
+  id              String    @id @default(cuid())
+  workspaceId     String    @default("default")
+  courseId        String
+  assignmentId    String
+  reviewerId      String
+  revieweeId      String
+  reviewerAlias   String
+  revieweeAlias   String
+  reviewerSubnet  String?
+  revieweeSubnet  String?
+  teamId          String?
+  status          String    @default("assigned") // assigned, submitted, disputed, escalated, closed
+  grade           Float?
+  submittedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  reviewer PeerReviewGrade[] @relation("ReviewerGrades")
+
+  @@unique([assignmentId, reviewerId, revieweeId])
+  @@index([courseId, assignmentId])
+  @@index([reviewerId])
+  @@index([revieweeId])
+  @@index([status])
+  @@map("peer_review_assignments")
+}
+
+model PeerReviewGrade {
+  id           String   @id @default(cuid())
+  assignmentId String
+  reviewerId   String
+  revieweeId   String
+  score        Float
+  createdAt    DateTime @default(now())
+  assignment PeerReviewAssignment @relation("ReviewerGrades", fields: [assignmentId], references: [id], onDelete: Cascade)
+  @@index([assignmentId])
+  @@index([revieweeId])
+  @@map("peer_review_grades")
+}
+
+model PeerReviewDispute {
+  id           String    @id @default(cuid())
+  assignmentId String
+  varianceBps  Int
+  status       String    @default("open") // open, resolved
+  arbiterId    String?
+  resolution   Float?
+  createdAt    DateTime  @default(now())
+  resolvedAt   DateTime?
+
+  @@index([assignmentId])
+  @@index([status])
+  @@map("peer_review_disputes")
 }
 
 model Feedback {
@@ -238,10 +347,31 @@ model AuditLog {
   ipAddress   String?
   userAgent   String?
   prevHash    String?
+  hash        String?
   createdAt   DateTime @default(now())
 
   @@index([createdAt])
+  @@index([hash])
   @@map("audit_logs")
+}
+
+model MerkleAnchor {
+  id              String   @id @default(cuid())
+  merkleRoot      String   @unique
+  prevMerkleRoot  String?
+  periodStart     DateTime
+  periodEnd       DateTime
+  logCount        Int
+  transactionHash String
+  contractAddress String?
+  network         String?
+  status          String   @default("ANCHORED") // ANCHORED, FAILED, PENDING
+  anchoredAt      DateTime @default(now())
+  metadata        Json?
+
+  @@map("merkle_anchors")
+  @@index([periodStart, periodEnd])
+  @@index([transactionHash])
 }
 
 model AuthNonce {
@@ -262,7 +392,7 @@ model AnalyticsData {
   metricType         String // "USER_STAT", "COURSE_STAT", "ENROLLMENT_STAT"
   anonymizedUserHash String? // SHA-256 of email
   region             String? // Aggregated location
-  value              Float?
+  value              Float?   @db.Real
   category           String? // course category, level, etc.
   timestamp          DateTime @default(now())
   metadata           Json?
@@ -315,7 +445,7 @@ model DecentralizedAsset {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  @@unique([workspaceId, resourceType, resourceId, name])
+  @@unique([workspaceId, resourceType, resourceId, name], map: "decentralized_assets_workspaceId_resourceType_resourceId_name_k")
   @@index([workspaceId, status])
   @@index([workspaceId, resourceType, resourceId])
   @@map("decentralized_assets")
@@ -541,12 +671,11 @@ model ContributorProof {
 
 model User {
   id            String   @id @default(uuid())
-  walletAddress String   @unique @map("wallet_address")
+  walletAddress String   @unique(map: "idx_users_wallet_address") @map("wallet_address")
   nonce         String
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  @@index([walletAddress], map: "idx_users_wallet_address")
   @@map("users")
 }
 
@@ -599,16 +728,327 @@ model Subscription {
 }
 
 model PaymentRecord {
-  id             String       @id @default(cuid())
-  subscriptionId String
-  amountXLM      Float
-  txHash         String?
-  status         String       @default("completed")
-  paidAt         DateTime     @default(now())
-  createdAt      DateTime     @default(now())
+  id                   String       @id @default(cuid())
+  subscriptionId       String
+  amountXLM            Float
+  currency             String       @default("XLM") // XLM, USDC, EURC
+  expectedAmount       Float?
+  settledAmount        Float?
+  slippageBps          Int?
+  txHash               String?
+  ledgerSequence       BigInt?
+  status               String       @default("completed")
+  reconciliationStatus String       @default("pending") // pending, reconciled, partial_payment, slippage_exceeded, discrepancy, flagged, unmatched
+  reconciledAt         DateTime?
+  alertTriggered       Boolean      @default(false)
+  reviewNotes          String?
+  paidAt               DateTime     @default(now())
+  createdAt            DateTime     @default(now())
 
-  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  subscription         Subscription          @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  alerts               ReconciliationAlert[]
 
   @@index([subscriptionId])
+  @@index([reconciliationStatus])
+  @@index([txHash])
   @@map("payment_records")
+}
+
+// Automated accounting alerts for payment reconciliation discrepancies (BE-092)
+model ReconciliationAlert {
+  id              String        @id @default(cuid())
+  paymentRecordId String
+  txHash          String?
+  currency        String
+  alertType       String // partial_payment, slippage_exceeded, amount_mismatch, currency_mismatch, missing_on_chain, tx_failed
+  severity        String        @default("high") // low, medium, high, critical
+  expectedAmount  Float
+  settledAmount   Float?
+  slippageBps     Int?
+  message         String
+  resolved        Boolean       @default(false)
+  resolvedAt      DateTime?
+  resolvedBy      String?
+  createdAt       DateTime      @default(now())
+
+  paymentRecord   PaymentRecord @relation(fields: [paymentRecordId], references: [id], onDelete: Cascade)
+
+  @@index([paymentRecordId])
+  @@index([resolved, createdAt])
+  @@map("reconciliation_alerts")
+}
+
+// Daily financial reconciliation audit reports (BE-092)
+model ReconciliationReport {
+  id                       String   @id @default(cuid())
+  reportDate               DateTime
+  totalPayments            Int
+  reconciledCount          Int
+  flaggedCount             Int
+  discrepancyCount         Int
+  totalExpectedByCurrency  Json
+  totalSettledByCurrency   Json
+  averageSlippageBps       Float    @default(0)
+  maxSlippageBps           Int      @default(0)
+  summary                  Json
+  createdAt                DateTime @default(now())
+
+  @@index([reportDate])
+  @@map("reconciliation_reports")
+}
+
+// Immutable IPFS/Filecoin pins for certificates and course media (BE-011)
+model PinnedAsset {
+  id               String    @id @default(cuid())
+  resourceType     String
+  resourceId       String
+  kind             String
+  cid              String
+  contentType      String
+  sizeBytes        Int
+  sha256           String
+  provider         String
+  filecoinProvider String?
+  filecoinCid      String?
+  filecoinStatus   String    @default("pending") // pending | stored | failed | disabled
+  cdnUrl           String
+  gatewayVerified  Boolean   @default(false)
+  verifiedGateway  String?
+  verifiedAt       DateTime?
+  pinLatencyMs     Int
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([resourceType, resourceId, kind])
+  @@index([cid])
+  @@map("pinned_assets")
+}
+
+// Append-only SHA-256 hash chain of audit events (BE-009)
+model AuditChainEntry {
+  sequence  BigInt   @id
+  eventType String
+  actorId   String?
+  entity    String?
+  entityId  String?
+  payload   Json
+  prevHash  String
+  entryHash String   @unique
+  createdAt DateTime
+
+  @@index([createdAt])
+  @@map("audit_chain_entries")
+}
+
+// Merkle roots of audit chain ranges anchored on the Stellar ledger (BE-009)
+model AuditChainAnchor {
+  id           String    @id @default(cuid())
+  fromSequence BigInt
+  toSequence   BigInt
+  entryCount   Int
+  merkleRoot   String
+  headHash     String
+  network      String
+  txHash       String?
+  status       String    @default("pending") // pending | anchored | failed
+  error        String?
+  createdAt    DateTime  @default(now())
+  anchoredAt   DateTime?
+
+  @@index([toSequence])
+  @@index([status])
+  @@map("audit_chain_anchors")
+}
+
+// Off-chain state channel between a student and a mentor (#1589 / BE-017).
+// Only funding and the final (or disputed) state are settled on Soroban.
+model StateChannel {
+  id               String    @id @default(cuid())
+  courseId         String
+  contractId       String
+  studentPublicKey String
+  mentorPublicKey  String
+  rewardStroops    String
+  status           String    @default("pending_funding") // pending_funding, open, disputed, settling, settled
+  latestSequence   Int       @default(0)
+  latestState      Json?
+  latestStudentSig String?
+  latestMentorSig  String?
+  fundingTxHash    String?
+  settlementTxHash String?
+  disputeInitiator String?
+  disputeDeadline  DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  updates StateChannelUpdate[]
+
+  @@index([status, disputeDeadline])
+  @@index([studentPublicKey])
+  @@index([mentorPublicKey])
+  @@map("state_channels")
+}
+
+model StateChannelUpdate {
+  id         String   @id @default(cuid())
+  channelId  String
+  sequence   Int
+  stateHash  String
+  state      Json
+  studentSig String
+  mentorSig  String
+  createdAt  DateTime @default(now())
+
+  channel StateChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, sequence])
+  @@map("state_channel_updates")
+}
+
+// Periodic Yjs document snapshot (#1592 / BE-020). Redis streams hold the
+// updates appended since `lastStreamId`.
+model YjsDocumentSnapshot {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  state        Bytes
+  stateVector  Bytes
+  lastStreamId String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("yjs_document_snapshots")
+}
+
+model CurriculumSearchEntry {
+  id           String                   @id
+  workspaceId  String                   @default("default")
+  entityType   String
+  entityId     String
+  courseId     String?
+  title        String
+  content      String
+  difficulty   String?
+  searchVector Unsupported("tsvector")?
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+
+  @@unique([workspaceId, entityType, entityId])
+  @@index([workspaceId, entityType])
+  @@index([workspaceId, courseId])
+  @@index([searchVector], map: "curriculum_search_entries_search_idx", type: Gin)
+  @@ignore
+  @@map("curriculum_search_entries")
+}
+
+model Job {
+  id              String    @id @default(uuid()) @db.Uuid
+  jobType         String    @map("job_type") @db.VarChar(50)
+  status          String    @default("queued") @db.VarChar(20)
+  payload         Json
+  result          Json?
+  progressPercent Int       @default(0) @map("progress_percent")
+  progressMessage String    @default("Queued") @map("progress_message") @db.VarChar(255)
+  webhookUrl      String?   @map("webhook_url") @db.VarChar(500)
+  webhookHeaders  Json?     @map("webhook_headers")
+  webhookSecret   String?   @map("webhook_secret") @db.VarChar(255)
+  errorMessage    String?   @map("error_message")
+  errorType       String?   @map("error_type") @db.VarChar(50)
+  timeoutSecs     Int       @default(300) @map("timeout_secs")
+  retryCount      Int       @default(0) @map("retry_count")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt       DateTime? @map("started_at") @db.Timestamptz(6)
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status], map: "idx_jobs_status")
+  @@index([createdAt], map: "idx_jobs_created_at")
+  @@index([status, createdAt], map: "idx_jobs_status_created_at")
+  @@ignore
+  @@map("jobs")
+}
+
+model LedgerFeeSample {
+  ledgerSequence   BigInt                 @id @map("ledger_sequence")
+  collectedAt      DateTime               @map("collected_at") @db.Timestamp(6)
+  baseReserve      BigInt                 @map("base_reserve")
+  baseFee          BigInt                 @map("base_fee")
+  maxFee           BigInt                 @map("max_fee")
+  feeCharged       BigInt                 @map("fee_charged")
+  transactionCount Int                    @map("transaction_count")
+  ledgerCloseTime  DateTime               @map("ledger_close_time") @db.Timestamp(6)
+  txRecords        TransactionFeeRecord[]
+
+  @@index([ledgerSequence], map: "idx_fee_samples_sequence")
+  @@index([ledgerCloseTime], map: "idx_fee_samples_close_time")
+  @@ignore
+  @@map("ledger_fee_samples")
+}
+
+model TransactionFeeRecord {
+  id               String          @id
+  ledgerSequence   BigInt          @map("ledger_sequence")
+  txHash           String          @map("tx_hash") @db.VarChar(64)
+  feeBid           BigInt          @map("fee_bid")
+  feeCharged       BigInt          @map("fee_charged")
+  resourceFee      BigInt          @map("resource_fee")
+  inclusionSuccess Boolean         @map("inclusion_success")
+  recordedAt       DateTime        @default(now()) @map("recorded_at") @db.Timestamp(6)
+  ledgerSample     LedgerFeeSample @relation(fields: [ledgerSequence], references: [ledgerSequence], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([ledgerSequence], map: "idx_tx_records_ledger")
+  @@index([txHash], map: "idx_tx_records_hash")
+  @@index([recordedAt], map: "idx_tx_records_recorded_at")
+  @@ignore
+  @@map("transaction_fee_records")
+}
+
+// Student exercise submission used for plagiarism / structural similarity analysis (BE-098)
+model ExerciseSubmission {
+  id              String   @id @default(cuid())
+  workspaceId     String   @default("default")
+  studentId       String
+  courseId        String
+  exerciseId      String
+  sourceCode      String
+  normalizedAst   Json?
+  tokenFingerprint String?
+  astNodeCount    Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  student         Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  similarityFlagsAsSource ExerciseSimilarityFlag[] @relation("SimilaritySource")
+  similarityFlagsAsMatch  ExerciseSimilarityFlag[] @relation("SimilarityMatch")
+
+  @@index([workspaceId, exerciseId])
+  @@index([studentId])
+  @@index([courseId, exerciseId])
+  @@index([tokenFingerprint])
+  @@map("exercise_submissions")
+}
+
+// Pairwise similarity result flagged for instructor review (BE-098)
+model ExerciseSimilarityFlag {
+  id                String   @id @default(cuid())
+  workspaceId       String   @default("default")
+  exerciseId        String
+  sourceSubmissionId String
+  matchSubmissionId  String
+  subjectStudentId   String?
+  astSimilarity     Float    @db.Real
+  levenshteinSimilarity Float @db.Real
+  combinedScore     Float    @db.Real
+  status            String   @default("pending_review") // pending_review, cleared, confirmed
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  createdAt         DateTime @default(now())
+
+  sourceSubmission ExerciseSubmission @relation("SimilaritySource", fields: [sourceSubmissionId], references: [id], onDelete: Cascade)
+  matchSubmission  ExerciseSubmission @relation("SimilarityMatch", fields: [matchSubmissionId], references: [id], onDelete: Cascade)
+  subjectStudent   Student?           @relation("SimilaritySubject", fields: [subjectStudentId], references: [id], onDelete: SetNull)
+
+  @@unique([sourceSubmissionId, matchSubmissionId])
+  @@index([workspaceId, exerciseId, status])
+  @@index([combinedScore])
+  @@map("exercise_similarity_flags")
 }

@@ -28,7 +28,7 @@ describe('tutorialConfig', () => {
         expect(step.target).toBeTruthy();
         expect(step.content).toBeTruthy();
         expect(step.placement).toBeTruthy();
-        expect(step.disableBeacon).toBe(true);
+        expect(step.skipBeacon).toBe(true);
       }
     });
 
@@ -149,14 +149,7 @@ describe('tutorialConfig', () => {
   describe('getTutorialStyles', () => {
     it('returns styles with required Joyride options', () => {
       const styles = getTutorialStyles();
-      expect(styles.options).toBeDefined();
-      expect(styles.options.primaryColor).toBe('#dc2626');
-      expect(styles.options.backgroundColor).toBe('#09090b');
-      expect(styles.options.textColor).toBe('#ffffff');
-      expect(styles.options.overlayColor).toBe('rgba(0, 0, 0, 0.75)');
-      expect(styles.options.zIndex).toBe(1000);
       expect(styles.tooltip).toBeDefined();
-      expect(styles.tooltipContainer).toBeDefined();
       expect(styles.buttonPrimary).toBeDefined();
       expect(styles.buttonBack).toBeDefined();
       expect(styles.buttonSkip).toBeDefined();

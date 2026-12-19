@@ -3,8 +3,12 @@ import jwt from 'jsonwebtoken';
 import { StrKey } from '@stellar/stellar-sdk';
 import prisma from '../db/index.js';
 import { LoginRequest, RegisterRequest, User } from './types.js';
+import { getValidatedJwtSecret } from '../config/env.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
+// No fallback: JWT_SECRET must be provided and secure. index.ts calls
+// failFastOnInvalidEnvironment() before any request is served, which exits the
+// process if the secret is missing, shorter than 32 characters, or a placeholder.
+const JWT_SECRET = getValidatedJwtSecret();
 const JWT_EXPIRES_IN = '7d';
 const SALT_ROUNDS = 10;
 
@@ -70,7 +74,9 @@ export const parseSupportedDid = (did: string): ParsedDid => {
 
   const method = segments[1]!.toLowerCase();
   if (!SUPPORTED_DID_METHODS.has(method)) {
-    throw new DidValidationError(`Unsupported DID method. Supported methods: ${Array.from(SUPPORTED_DID_METHODS).join(', ')}`);
+    throw new DidValidationError(
+      `Unsupported DID method. Supported methods: ${Array.from(SUPPORTED_DID_METHODS).join(', ')}`
+    );
   }
 
   if (method === 'stellar') {
@@ -148,7 +154,9 @@ export const normalizeSorobanDid = (did: string | null | undefined): string | nu
   return parsed.normalizedDid;
 };
 
-export const normalizeSupportedDid = (did: string | null | undefined): string | null | undefined => {
+export const normalizeSupportedDid = (
+  did: string | null | undefined
+): string | null | undefined => {
   if (did === undefined) {
     return undefined;
   }
@@ -199,13 +207,20 @@ export const validateStudentDidCompatibility = (params: {
     }
 
     if (parsed.method === 'stellar' && parsed.subject !== normalizedWalletAddress) {
-      throw new DidValidationError('DID subject mismatch. Stellar DID subject must match the linked wallet address');
+      throw new DidValidationError(
+        'DID subject mismatch. Stellar DID subject must match the linked wallet address'
+      );
     }
 
-    if (parsed.method === 'soroban' && StrKey.isValidEd25519PublicKey(parsed.subject.toUpperCase())) {
+    if (
+      parsed.method === 'soroban' &&
+      StrKey.isValidEd25519PublicKey(parsed.subject.toUpperCase())
+    ) {
       const normalizedSubject = parsed.subject.toUpperCase();
       if (normalizedSubject !== normalizedWalletAddress) {
-        throw new DidValidationError('DID subject mismatch. Soroban DID subject must match the linked wallet address');
+        throw new DidValidationError(
+          'DID subject mismatch. Soroban DID subject must match the linked wallet address'
+        );
       }
     }
   }
@@ -293,9 +308,10 @@ export const register = async (data: RegisterRequest): Promise<any> => {
         where: { walletAddress: normalizedWalletAddress },
       });
 
-      if (existingWalletStudent) {
-        throw new Error('This wallet is already linked to another profile');
-      }
+      return { student, isUpdate: false };
+    },
+    {
+      isolationLevel: 'Serializable',
     }
 
     // Hash the password
@@ -386,26 +402,37 @@ export const getStudentById = async (studentId: string): Promise<User | null> =>
 export const getCurrentUser = async (token: string): Promise<User | null> => {
   try {
     const decoded = verifyToken(token);
-    return getStudentById(decoded.userId);
+    return await getStudentById(decoded.userId);
   } catch {
     return null;
   }
 };
 
-export const getProfileStatusByWallet = async (walletAddress: string) => {
+export interface ProfileStatusResult {
+  completed: boolean;
+  user: User | null;
+}
+
+/**
+ * Determine whether a Stellar wallet address already has a linked student
+ * profile. Used by the wallet-first onboarding flow before prompting the
+ * user to complete registration.
+ */
+export const getProfileStatusByWallet = async (
+  walletAddress: string
+): Promise<ProfileStatusResult> => {
+  const normalizedWalletAddress = walletAddress.trim();
+  if (!normalizedWalletAddress) {
+    return { completed: false, user: null };
+  }
+
   const student = await prisma.student.findUnique({
-    where: { walletAddress },
+    where: { walletAddress: normalizedWalletAddress },
   });
 
   if (!student) {
-    return {
-      completed: false,
-      user: null,
-    };
+    return { completed: false, user: null };
   }
 
-  return {
-    completed: true,
-    user: formatUserResponse(student),
-  };
+  return { completed: true, user: formatUserResponse(student) };
 };

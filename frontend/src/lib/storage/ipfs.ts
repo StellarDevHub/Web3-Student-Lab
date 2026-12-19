@@ -36,6 +36,7 @@
  */
 
 import { API_BASE_URL } from '@/lib/api-config';
+import { toArrayBuffer } from '../arrayBuffer';
 
 // ─── Varint (unsigned LEB128) ───────────────────────────────────────────────
 
@@ -91,7 +92,7 @@ export interface Cid {
 }
 
 async function sha256(data: Uint8Array): Promise<Uint8Array> {
-  const digest = await crypto.subtle.digest('SHA-256', data);
+  const digest = await crypto.subtle.digest('SHA-256', toArrayBuffer(data));
   return new Uint8Array(digest);
 }
 
@@ -197,7 +198,7 @@ export async function encryptChunk(
 ): Promise<Uint8Array> {
   const iv = new Uint8Array(12);
   new DataView(iv.buffer).setUint32(8, counter, false);
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, toArrayBuffer(plaintext));
   return new Uint8Array(ciphertext);
 }
 
@@ -208,7 +209,7 @@ export async function decryptChunk(
 ): Promise<Uint8Array> {
   const iv = new Uint8Array(12);
   new DataView(iv.buffer).setUint32(8, counter, false);
-  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
+  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, toArrayBuffer(ciphertext));
   return new Uint8Array(plaintext);
 }
 
@@ -499,7 +500,7 @@ function buildPinRequest(
     init: {
       method: 'POST',
       headers: { 'Content-Type': 'application/vnd.ipld.car' },
-      body: carBytes,
+      body: new Blob([toArrayBuffer(carBytes)], { type: 'application/vnd.ipld.car' }),
     },
   };
 }
@@ -543,7 +544,7 @@ export async function pinWithFallback(
 /** Trigger a browser download of the CAR archive. No-op outside the browser. */
 export function downloadCarFile(bytes: Uint8Array, filename: string): void {
   if (typeof document === 'undefined') return;
-  const blob = new Blob([bytes], { type: 'application/vnd.ipld.car' });
+  const blob = new Blob([toArrayBuffer(bytes)], { type: 'application/vnd.ipld.car' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -552,4 +553,32 @@ export function downloadCarFile(bytes: Uint8Array, filename: string): void {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+
+/* ─── IPFS image URL resolution (FE-075) ───────────────────────────────────── */
+
+/**
+ * Convert an IPFS URI into the same-origin image proxy. Keeping gateway
+ * credentials and fallback policy on the server prevents private gateway
+ * tokens from entering client bundles or browser-visible image URLs.
+ */
+export function resolveIpfsImageSrc(src: string): string {
+  if (!src.startsWith('ipfs://')) return src;
+
+  const rawPath = src.slice('ipfs://'.length).split(/[?#]/, 1)[0];
+  const normalized = rawPath.startsWith('ipfs/') ? rawPath.slice(5) : rawPath;
+  const segments = normalized.split('/').filter(Boolean);
+
+  if (segments.length === 0 || segments.some((segment) => segment === '.' || segment === '..')) {
+    return '';
+  }
+
+  const [cid, ...path] = segments;
+  const isCidV0 = /^Qm[1-9A-HJ-NP-Za-km-z]{44}$/.test(cid);
+  const isCidV1 = /^b[a-z2-7]{20,}$/i.test(cid);
+
+  if (!isCidV0 && !isCidV1) return '';
+
+  return `/api/ipfs/${[cid, ...path].map(encodeURIComponent).join('/')}`;
 }

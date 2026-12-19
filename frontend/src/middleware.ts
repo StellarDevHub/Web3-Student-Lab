@@ -1,21 +1,34 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+import {
+  checkEdgeRateLimit,
+  createRateLimitHeaders,
+  extractClientIp,
+  extractStudentId,
+} from './lib/security/edgeRateLimit';
+import { evaluateBotPolicy, isReadOnlyMethod } from './lib/security/botDetection';
 
 const NONCE_HEADER = 'x-nonce';
 const ADMIN_ROUTE_PREFIX = '/admin';
 const LOGIN_ROUTE = '/login';
 
+// FE-100: static assets bypass application middleware policies.
+const PRECOMPRESSED_ASSET = /^\/_next\/static\/.+\.(?:js|mjs|css|json|svg|txt|xml)$/i;
+
 // Security settings
 const ALLOWED_ADMIN_IPS = (process.env.ALLOWED_ADMIN_IPS || '').split(',').filter(Boolean);
-const ALLOWED_ADMIN_COUNTRIES = (process.env.ALLOWED_ADMIN_COUNTRIES || '').split(',').filter(Boolean);
+const ALLOWED_ADMIN_COUNTRIES = (process.env.ALLOWED_ADMIN_COUNTRIES || '')
+  .split(',')
+  .filter(Boolean);
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-for-dev';
 
 // Rate Limiting (In-memory simple rate limit for edge, resets per worker)
 const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const MAX_REQUESTS = 100;
+const STRICT_MAX_REQUESTS = 20;
 const WINDOW_MS = 60 * 1000;
 
-function checkRateLimit(ip: string): boolean {
+function checkRateLimit(ip: string, maxRequests = MAX_REQUESTS): boolean {
   if (
     process.env.CI ||
     process.env.NODE_ENV === 'test' ||
@@ -31,18 +44,11 @@ function checkRateLimit(ip: string): boolean {
     rateLimitMap.set(ip, { count: 1, resetTime: now + WINDOW_MS });
     return true;
   }
-  if (record.count >= MAX_REQUESTS) {
+  if (record.count >= maxRequests) {
     return false;
   }
   record.count += 1;
   return true;
-}
-
-// Bot Detection
-const BOT_USER_AGENTS = ['bot', 'crawler', 'spider', 'headless', 'scraper'];
-function isBot(userAgent: string): boolean {
-  const ua = userAgent.toLowerCase();
-  return BOT_USER_AGENTS.some((bot) => ua.includes(bot));
 }
 
 // Web Crypto JWT Validation
@@ -105,36 +111,73 @@ function isValidRedirectUrl(url: string, requestUrl: URL): boolean {
 }
 
 export async function middleware(request: NextRequest) {
-  if (request.nextUrl.pathname === '/peer-review-new' || request.nextUrl.pathname === '/peer-review-new/') {
+  // Static assets bypass bot detection/rate limiting. Next.js and the CDN
+  // handle compression for the original hashed asset paths.
+  if (PRECOMPRESSED_ASSET.test(request.nextUrl.pathname)) {
+    return NextResponse.next();
+  }
+
+  if (
+    request.nextUrl.pathname === '/peer-review-new' ||
+    request.nextUrl.pathname === '/peer-review-new/'
+  ) {
     const destination = request.nextUrl.clone();
     destination.pathname = '/peer-review';
     return NextResponse.redirect(destination, 301);
   }
 
-  const ip = request.ip || request.headers.get('x-forwarded-for') || '127.0.0.1';
+  const ip = extractClientIp(request);
+  const studentId = extractStudentId(request);
   const userAgent = request.headers.get('user-agent') || '';
 
-  // 1. Bot detection
-  if (isBot(userAgent)) {
-    return new NextResponse('Bot detected', { status: 403 });
+  // 1. SEO-safe crawler classification & anti-scraper enforcement (FE-062)
+  const botDecision = evaluateBotPolicy({
+    userAgent,
+    pathname: request.nextUrl.pathname,
+    method: request.method,
+  });
+
+  if (botDecision.action !== 'allow') {
+    return new NextResponse(botDecision.reason, {
+      status: botDecision.status ?? 403,
+      headers: {
+        'X-Bot-Category': botDecision.classification.category,
+      },
+    });
   }
 
-  // 2. Rate limiting
-  if (!checkRateLimit(ip)) {
-    return new NextResponse('Too many requests', { status: 429 });
+  // 2. Distributed rate limiting via Upstash Redis
+  const rateLimit = await checkEdgeRateLimit({ ip, studentId });
+  if (!rateLimit.allowed) {
+    return new NextResponse('Too many requests', {
+      status: 429,
+      headers: createRateLimitHeaders(rateLimit),
+    });
   }
 
   // 3. Admin routes protection
   if (request.nextUrl.pathname.startsWith(ADMIN_ROUTE_PREFIX)) {
-    const country = request.geo?.country;
+    const country =
+      request.headers.get('x-vercel-ip-country') ||
+      request.headers.get('cf-ipcountry') ||
+      undefined;
 
     // Geo-fencing
-    if (ALLOWED_ADMIN_COUNTRIES.length > 0 && country && !ALLOWED_ADMIN_COUNTRIES.includes(country)) {
+    if (
+      ALLOWED_ADMIN_COUNTRIES.length > 0 &&
+      country &&
+      !ALLOWED_ADMIN_COUNTRIES.includes(country)
+    ) {
       return new NextResponse('Access denied from your region', { status: 403 });
     }
 
     // IP Allowlisting
-    if (ALLOWED_ADMIN_IPS.length > 0 && !ALLOWED_ADMIN_IPS.includes(ip) && ip !== '127.0.0.1' && ip !== '::1') {
+    if (
+      ALLOWED_ADMIN_IPS.length > 0 &&
+      !ALLOWED_ADMIN_IPS.includes(ip) &&
+      ip !== '127.0.0.1' &&
+      ip !== '::1'
+    ) {
       return new NextResponse('IP not allowed', { status: 403 });
     }
 
@@ -177,13 +220,14 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // 5. Strict CSP with nonce — FE-HARD-49
-  const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
-  const response = NextResponse.next();
-  response.headers.set(NONCE_HEADER, nonce);
-
+  // 5. Strict CSP with a fresh cryptographic nonce for every request.
+  const nonceBytes = crypto.getRandomValues(new Uint8Array(16));
+  let nonceBinary = '';
+  nonceBytes.forEach((byte) => {
+    nonceBinary += String.fromCharCode(byte);
+  });
+  const nonce = btoa(nonceBinary);
   const isDev = process.env.NODE_ENV === 'development';
-
   const hostname = request.nextUrl.hostname;
   const isLocalhost =
     hostname === 'localhost' ||
@@ -191,12 +235,11 @@ export async function middleware(request: NextRequest) {
     hostname === '::1' ||
     hostname === '[::1]';
 
-  const cspDirectives: Record<string, string[]> = isDev
+  const directives: Record<string, string[]> = isDev
     ? {
-        // Development: allow unsafe-eval for HMR / source maps only
         'default-src': ["'self'"],
-        'script-src': ["'self'", "'unsafe-eval'", "'unsafe-inline'"],
-        'style-src': ["'self'", "'unsafe-inline'"],
+        'script-src': ["'self'", "'unsafe-eval'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
+        'style-src': ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
         'img-src': ["'self'", 'data:', 'blob:', 'https:', 'http:'],
         'font-src': ["'self'", 'data:'],
         'connect-src': [
@@ -208,7 +251,10 @@ export async function middleware(request: NextRequest) {
           'https://soroban-test.stellar.org:443',
           'https://horizon-testnet.stellar.org',
           'https://stellar.expert',
-          'ws:', 'wss:', 'https:', 'http:',
+          'ws:',
+          'wss:',
+          'https:',
+          'http:',
         ],
         'frame-src': ["'none'"],
         'object-src': ["'none'"],
@@ -218,67 +264,62 @@ export async function middleware(request: NextRequest) {
         'worker-src': ["'self'", 'blob:'],
         'manifest-src': ["'self'"],
       }
-    : (() => {
-        const directives: Record<string, string[]> = {
-          // Production: nonce-based, no unsafe-inline / unsafe-eval
-          'default-src': ["'self'"],
-          'script-src': [`'nonce-${nonce}'`, "'strict-dynamic'", "'self'"],
-          // No unsafe-inline in production — CSS modules and CSS vars only
-          'style-src': ["'self'"],
-          'img-src': ["'self'", 'data:', 'blob:', 'https:'],
-          'font-src': ["'self'", 'data:'],
-          'connect-src': [
-            "'self'",
-            process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080',
-            (process.env.NEXT_PUBLIC_WS_URL || 'wss://localhost:8080').replace(/^https/, 'wss').replace(/^http/, 'ws'),
-            (process.env.NEXT_PUBLIC_WS_URL || 'wss://localhost:8080').replace(/^wss?/, 'wss'),
-            'https://soroban-testnet.stellar.org',
-            'https://soroban-test.stellar.org:443',
-            'https://horizon-testnet.stellar.org',
-            'https://stellar.expert',
-          ],
-          'frame-src': ["'none'"],
-          'object-src': ["'none'"],
-          'base-uri': ["'self'"],
-          'form-action': ["'self'"],
-          'frame-ancestors': ["'none'"],
-          'block-all-mixed-content': [],
-          'upgrade-insecure-requests': [],
-          'worker-src': ["'self'", 'blob:'],
-          'manifest-src': ["'self'"],
-        };
+    : {
+        'default-src': ["'self'"],
+        'script-src': [`'nonce-${nonce}'`, "'strict-dynamic'", "'self'"],
+        'style-src': ["'self'"],
+        'img-src': ["'self'", 'data:', 'blob:', 'https:'],
+        'font-src': ["'self'", 'data:'],
+        'connect-src': [
+          "'self'",
+          process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080',
+          (process.env.NEXT_PUBLIC_WS_URL || 'wss://localhost:8080')
+            .replace(/^https/, 'wss')
+            .replace(/^http/, 'ws'),
+          (process.env.NEXT_PUBLIC_WS_URL || 'wss://localhost:8080').replace(/^wss?/, 'wss'),
+          'https://soroban-testnet.stellar.org',
+          'https://soroban-test.stellar.org:443',
+          'https://horizon-testnet.stellar.org',
+          'https://stellar.expert',
+        ],
+        'frame-src': ["'none'"],
+        'object-src': ["'none'"],
+        'base-uri': ["'self'"],
+        'form-action': ["'self'"],
+        'frame-ancestors': ["'none'"],
+        'block-all-mixed-content': [],
+        'upgrade-insecure-requests': [],
+        'worker-src': ["'self'", 'blob:'],
+        'manifest-src': ["'self'"],
+      };
 
-        // WebKit (Safari, and the Playwright webkit runner) applies both
-        // mixed-content directives to plain-HTTP localhost requests as well,
-        // upgrading http://localhost to https://localhost and breaking every
-        // stylesheet/script on local runs and the E2E webServer. Those
-        // directives protect nothing on localhost, so drop them there.
-        if (isLocalhost) {
-          delete directives['block-all-mixed-content'];
-          delete directives['upgrade-insecure-requests'];
-        }
-
-        return directives;
-      })();
-
-  const cspValue = Object.entries(cspDirectives)
-    .map(([directive, values]) => {
-      if (values.length === 0) return directive;
-      return `${directive} ${values.join(' ')}`;
-    })
+  if (!isDev && isLocalhost) {
+    delete directives['block-all-mixed-content'];
+    delete directives['upgrade-insecure-requests'];
+  }
+  const cspValue = Object.entries(directives)
+    .map(([directive, values]) => (values.length ? `${directive} ${values.join(' ')}` : directive))
     .join('; ');
+  const reportUri = process.env.NEXT_PUBLIC_CSP_REPORT_URI || '/api/security/csp-report';
+  const cspWithReports = `${cspValue}; report-uri ${reportUri}`;
+  const reportOnly = !isDev && process.env.NEXT_PUBLIC_CSP_REPORT_ONLY === 'true';
 
-  response.headers.set('Content-Security-Policy', cspValue);
+  // Next.js reads the request CSP to apply this nonce to its generated scripts.
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(NONCE_HEADER, nonce);
+  requestHeaders.set('Content-Security-Policy', cspWithReports);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set(NONCE_HEADER, nonce);
   response.headers.set(
-    'Content-Security-Policy-Report-Only',
-    `${cspValue}; report-uri ${process.env.NEXT_PUBLIC_CSP_REPORT_URI || '/api/security/csp-report'}`,
+    reportOnly ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy',
+    cspWithReports
   );
 
   // HSTS — FE-HARD-49: enforce HTTPS in production
   if (!isDev) {
     response.headers.set(
       'Strict-Transport-Security',
-      'max-age=63072000; includeSubDomains; preload',
+      'max-age=63072000; includeSubDomains; preload'
     );
   }
 
@@ -288,12 +329,12 @@ export async function middleware(request: NextRequest) {
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=()',
+    'camera=(), microphone=(), geolocation=(), payment=()'
   );
 
   return response;
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)', '/_next/static/:path*'],
 };

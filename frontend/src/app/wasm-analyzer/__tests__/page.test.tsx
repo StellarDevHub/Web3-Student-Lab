@@ -46,7 +46,7 @@ describe('WasmAnalyzerPage Component', () => {
     render(<WasmAnalyzerPage />);
 
     const wasmBytes = createValidWasm();
-    const file = new File([wasmBytes], 'contract.wasm', { type: 'application/wasm' });
+    const file = new File([new Uint8Array(wasmBytes).buffer], 'contract.wasm', { type: 'application/wasm' });
 
     const dropZone = screen.getByText(/Drop \.wasm contract binary here or click to browse/i);
 
@@ -65,7 +65,8 @@ describe('WasmAnalyzerPage Component', () => {
       expect(screen.getByText(/Bytecode Digest \(SHA-256\)/i)).toBeInTheDocument();
       expect(screen.getByText(/Section headers/i)).toBeInTheDocument();
       expect(screen.getByText(/Exported functions & symbols/i)).toBeInTheDocument();
-      expect(screen.getByText(/test_fn/i)).toBeInTheDocument();
+      // Listed in the exports panel (and also drawn in the memory flamegraph).
+      expect(screen.getAllByText(/test_fn/i).length).toBeGreaterThan(0);
       expect(screen.getByText(/Linear memory limits/i)).toBeInTheDocument();
     });
   });

@@ -1,5 +1,5 @@
-import { SkipToContent } from './utils/a11y';
-import { useKeyboardNavigation } from './hooks/useAccessibility';
+import { SkipToContent } from '../utils/a11y';
+import { useKeyboardNavigation } from '../hooks/useAccessibility';
 
 function MainLayout() {
   useKeyboardNavigation();

@@ -20,7 +20,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushOfflineSyncQueue, getPendingSyncCount } from '@/lib/offline-sync';
 import { requestBackgroundSync } from '@/lib/service-worker-sync';
 
-export type OfflineSyncState = 'idle' | 'syncing' | 'offline' | 'error';
+export type OfflineSyncState = 'idle' | 'syncing' | 'offline' | 'conflict' | 'error';
 
 /** [Easy] Reactive `navigator.onLine` with online/offline event listeners. */
 export function useOnlineStatus(): boolean {
@@ -136,6 +136,8 @@ export function OfflineIndicator({
     ? 'text-amber-400 border-amber-400/30'
     : syncState === 'error'
       ? 'text-red-400 border-red-400/30'
+      : syncState === 'conflict'
+        ? 'text-amber-400 border-amber-400/30'
       : syncState === 'syncing'
         ? 'text-blue-400 border-blue-400/30'
         : 'text-green-400 border-green-400/30';

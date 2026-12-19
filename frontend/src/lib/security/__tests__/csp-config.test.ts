@@ -29,19 +29,22 @@ describe('CSP Configuration', () => {
 
   describe('getProductionCSP', () => {
     it('should return production CSP with restrictive directives', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       process.env.NEXT_PUBLIC_API_URL = 'https://api.example.com';
       process.env.NEXT_PUBLIC_WS_URL = 'wss://api.example.com';
       process.env.NEXT_PUBLIC_FRONTEND_URL = 'https://example.com';
+      delete process.env.NEXT_PUBLIC_CSP_REPORT_URI;
 
-      const config = getProductionCSP();
+      const config = getProductionCSP('test-nonce');
 
       expect(config.directives['default-src']).toEqual(["'self'"]);
       expect(config.directives['script-src']).toContain("'self'");
-      expect(config.directives['script-src']).toContain("'nonce-{nonce}'");
+      expect(config.directives['script-src']).toContain("'nonce-test-nonce'");
+      expect(config.directives['script-src']).not.toContain("'unsafe-inline'");
       expect(config.directives['object-src']).toEqual(["'none'"]);
       expect(config.directives['frame-ancestors']).toEqual(["'none'"]);
       expect(config.reportOnly).toBe(false);
+      expect(config.reportUri).toBe('/api/security/csp-report');
     });
 
     it('should include Stellar endpoints in connect-src', () => {
@@ -54,7 +57,7 @@ describe('CSP Configuration', () => {
     });
 
     it('should not include unsafe-eval in production', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       const config = getProductionCSP();
 
       const scriptSrc = config.directives['script-src'] || [];
@@ -71,7 +74,7 @@ describe('CSP Configuration', () => {
     });
 
     it('should have same directives as production but report-only', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       const productionConfig = getProductionCSP();
       const reportOnlyConfig = getReportOnlyCSP();
 
@@ -103,7 +106,7 @@ describe('CSP Configuration', () => {
 
   describe('getCSPConfig', () => {
     it('should return production CSP in production mode', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       process.env.NEXT_PUBLIC_CSP_REPORT_ONLY = 'false';
 
       const config = getCSPConfig();
@@ -113,7 +116,7 @@ describe('CSP Configuration', () => {
     });
 
     it('should return development CSP in development mode', () => {
-      process.env.NODE_ENV = 'development';
+      Object.assign(process.env, { NODE_ENV: 'development' });
       process.env.NEXT_PUBLIC_CSP_REPORT_ONLY = 'false';
 
       const config = getCSPConfig();
@@ -122,7 +125,7 @@ describe('CSP Configuration', () => {
     });
 
     it('should return report-only CSP when flag is set', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       process.env.NEXT_PUBLIC_CSP_REPORT_ONLY = 'true';
 
       const config = getCSPConfig();
@@ -144,14 +147,14 @@ describe('CSP Configuration', () => {
     it('should convert directives to CSP string', () => {
       const directives = {
         'default-src': ["'self'"],
-        'script-src': ["'self'", "'nonce-{nonce}'"],
+        'script-src': ["'self'", "'nonce-test-nonce'"],
         'style-src': ["'self'", "'unsafe-inline'"],
       };
 
       const result = cspDirectivesToString(directives);
 
       expect(result).toContain("default-src 'self'");
-      expect(result).toContain("script-src 'self' 'nonce-{nonce}'");
+      expect(result).toContain("script-src 'self' 'nonce-test-nonce'");
       expect(result).toContain("style-src 'self' 'unsafe-inline'");
       expect(result).toContain('; ');
     });
@@ -209,14 +212,14 @@ describe('CSP Configuration', () => {
     });
 
     it('should include block-all-mixed-content in production', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       const config = getProductionCSP();
 
       expect(config.directives['block-all-mixed-content']).toEqual([]);
     });
 
     it('should include upgrade-insecure-requests in production', () => {
-      process.env.NODE_ENV = 'production';
+      Object.assign(process.env, { NODE_ENV: 'production' });
       const config = getProductionCSP();
 
       expect(config.directives['upgrade-insecure-requests']).toEqual([]);

@@ -241,14 +241,14 @@ export function HelpBubble() {
       <ChatInterface
         isOpen={showChat}
         onClose={() => setShowChat(false)}
-        context={{ route: pathname }}
+        context={{ route: pathname ?? '/' }}
       />
 
       {/* Bug Report */}
       <BugReport
         isOpen={showBugReport}
         onClose={() => setShowBugReport(false)}
-        context={{ route: pathname }}
+        context={{ route: pathname ?? '/' }}
       />
     </>
   );

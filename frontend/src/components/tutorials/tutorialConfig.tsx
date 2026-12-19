@@ -17,9 +17,6 @@ const commonStyles = {
     color: '#ffffff',
     padding: '20px',
   },
-  tooltipContainer: {
-    textAlign: 'left' as const,
-  },
   buttonPrimary: {
     backgroundColor: '#dc2626',
     borderRadius: '4px',
@@ -73,7 +70,6 @@ export const SIMULATOR_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'center',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="simulator-ledgers"]',
@@ -89,7 +85,6 @@ export const SIMULATOR_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'right',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="simulator-graph"]',
@@ -105,7 +100,6 @@ export const SIMULATOR_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'left',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="simulator-tx-stream"]',
@@ -121,7 +115,6 @@ export const SIMULATOR_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'left',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="simulator-controls"]',
@@ -137,7 +130,6 @@ export const SIMULATOR_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'bottom',
-      disableBeacon: true,
     },
   ],
 };
@@ -163,7 +155,6 @@ export const PLAYGROUND_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'center',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="playground-header"]',
@@ -178,7 +169,6 @@ export const PLAYGROUND_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'bottom',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="playground-file-tree"]',
@@ -193,7 +183,6 @@ export const PLAYGROUND_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'right',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="playground-editor"]',
@@ -209,7 +198,6 @@ export const PLAYGROUND_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'left',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="playground-compile-btn"]',
@@ -224,7 +212,6 @@ export const PLAYGROUND_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'top',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="playground-output"]',
@@ -240,7 +227,6 @@ export const PLAYGROUND_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'left',
-      disableBeacon: true,
     },
   ],
 };
@@ -264,7 +250,6 @@ export const ROADMAP_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'center',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="roadmap-header"]',
@@ -279,7 +264,6 @@ export const ROADMAP_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'bottom',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="roadmap-nodes"]',
@@ -295,7 +279,6 @@ export const ROADMAP_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'right',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="roadmap-detail"]',
@@ -311,7 +294,6 @@ export const ROADMAP_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'top',
-      disableBeacon: true,
     },
     {
       target: '[data-tour-step="roadmap-action-btn"]',
@@ -327,7 +309,6 @@ export const ROADMAP_TUTORIAL: TutorialDefinition = {
         </div>
       ),
       placement: 'top',
-      disableBeacon: true,
     },
   ],
 };
@@ -348,14 +329,6 @@ export function getTutorial(id: TutorialId): TutorialDefinition {
 
 export function getTutorialStyles() {
   return {
-    options: {
-      primaryColor: '#dc2626',
-      backgroundColor: '#09090b',
-      textColor: '#ffffff',
-      arrowColor: '#09090b',
-      overlayColor: 'rgba(0, 0, 0, 0.75)',
-      zIndex: 1000,
-    },
     ...commonStyles,
   };
 }

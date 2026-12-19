@@ -1,10 +1,10 @@
-import { listen, WebSocketMessageReader, WebSocketMessageWriter } from 'vscode-ws-jsonrpc';
-import { MonacoLanguageClient, MessageTransports } from 'monaco-languageclient';
-import { createWebSocket, toSocket, WebSocket } from 'vscode-ws-jsonrpc';
+import { WebSocketMessageReader, WebSocketMessageWriter, toSocket } from 'vscode-ws-jsonrpc';
+import { MonacoLanguageClient } from 'monaco-languageclient';
+import type { MessageTransports } from 'vscode-languageclient/browser.js';
 
 export class LSPClient {
   private client: MonacoLanguageClient | null = null;
-  private socket: WebSocket | null = null;
+  private socket: globalThis.WebSocket | null = null;
 
   constructor(
     private url: string,
@@ -14,15 +14,8 @@ export class LSPClient {
   public connect() {
     if (this.client) return;
 
-    this.socket = createWebSocket(this.url);
+    this.socket = new globalThis.WebSocket(this.url);
     const socket = toSocket(this.socket);
-
-    listen({
-      webSocket: this.socket as any,
-      onMessage: (message) => {
-        console.log('LSP Message:', message);
-      },
-    });
 
     const reader = new WebSocketMessageReader(socket);
     const writer = new WebSocketMessageWriter(socket);
@@ -35,17 +28,9 @@ export class LSPClient {
     return new MonacoLanguageClient({
       name: `${this.language} Language Client`,
       clientOptions: {
-        documentSelector: [this.language],
-        errorHandler: {
-          error: () => ({ action: 1 }), // Continue
-          closed: () => ({ action: 1 }), // Restart
-        },
+        documentSelector: [{ language: this.language }],
       },
-      connectionProvider: {
-        get: () => {
-          return Promise.resolve(transports);
-        },
-      },
+      messageTransports: transports,
     });
   }
 

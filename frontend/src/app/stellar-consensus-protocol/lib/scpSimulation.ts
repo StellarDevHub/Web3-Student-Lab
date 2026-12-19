@@ -40,7 +40,7 @@ export interface SliceStatus {
 }
 
 export interface SimulationState {
-  nodes: ValidatorNode;
+  nodes: ValidatorNode[];
   slices: QuorumSlice[];
   phase: SCPPhase;
   step: number;
