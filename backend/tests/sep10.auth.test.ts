@@ -7,6 +7,24 @@ process.env.STELLAR_SERVER_SECRET = testServerSecret;
 process.env.ACCESS_TOKEN_SECRET = 'test-access-secret-32-chars-long-abcdef';
 process.env.REFRESH_TOKEN_SECRET = 'test-refresh-secret-32-chars-long-abcdef';
 
+jest.mock('@stellar/stellar-sdk', () => {
+  const actual = jest.requireActual('@stellar/stellar-sdk');
+  const loadAccount = jest.fn((accountID: string) =>
+    Promise.resolve({
+      signers: [{ key: accountID, weight: 1 }],
+      thresholds: { low_threshold: 1, med_threshold: 1, high_threshold: 1 },
+    })
+  );
+
+  return {
+    ...actual,
+    Horizon: {
+      ...actual.Horizon,
+      Server: jest.fn().mockImplementation(() => ({ loadAccount })),
+    },
+  };
+});
+
 jest.mock('../src/db/index.js', () => ({
   __esModule: true,
   default: {
@@ -146,7 +164,7 @@ describe('SEP-0010 Stellar Web Authentication Gateway Tests', () => {
       expect(authResponse.user).toBeDefined();
       expect(authResponse.accessToken).toBeDefined();
       expect(authResponse.refreshToken).toBeDefined();
-      expect(authResponse.signers).toContain(clientPublicKey);
+      expect(authResponse.signers).toEqual([clientPublicKey]);
 
       // Verify issued JWT tokens
       const accessPayload = verifyAccessToken(authResponse.accessToken);
@@ -254,6 +272,25 @@ describe('SEP-0010 Stellar Web Authentication Gateway Tests', () => {
           mockHorizonServer
         )
       ).rejects.toThrow('Horizon network error: Unable to verify account signers from network');
+    });
+
+    it('should fall back to the master key for a non-existent account', async () => {
+      const notFoundHorizonServer = {
+        loadAccount: jest.fn().mockRejectedValue({ response: { status: 404 } }),
+      };
+      const challenge = await buildSep10Challenge(clientPublicKey);
+      const tx = TransactionBuilder.fromXDR(challenge.transaction, networkPassphrase);
+      tx.sign(clientKeypair);
+
+      const response = await verifySep10Challenge(
+        tx.toXDR(),
+        clientPublicKey,
+        undefined,
+        undefined,
+        notFoundHorizonServer as any
+      );
+
+      expect(response.signers).toEqual([clientPublicKey]);
     });
   });
 

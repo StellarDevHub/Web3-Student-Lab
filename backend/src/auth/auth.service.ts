@@ -284,31 +284,6 @@ export const register = async (data: RegisterRequest): Promise<any> => {
     });
 
     if (existingStudent) {
-      if (
-        normalizedWalletAddress &&
-        (!existingStudent.walletAddress || existingStudent.walletAddress === normalizedWalletAddress)
-      ) {
-        // Lock the row for update to prevent concurrent modifications
-        const lockedStudent = await tx.student.findUnique({
-          where: { id: existingStudent.id },
-        });
-
-        if (!lockedStudent) {
-          throw new Error('Student not found during update');
-        }
-
-        const linkedStudent = await tx.student.update({
-          where: { id: existingStudent.id },
-          data: {
-            firstName,
-            lastName,
-            walletAddress: normalizedWalletAddress,
-          },
-        });
-
-        return { student: linkedStudent, isUpdate: true };
-      }
-
       throw new Error('Student with this email already exists');
     }
 
@@ -337,7 +312,7 @@ export const register = async (data: RegisterRequest): Promise<any> => {
       },
     });
 
-    return { student, isUpdate: false };
+    return { student };
   }, {
     isolationLevel: 'Serializable',
   });
