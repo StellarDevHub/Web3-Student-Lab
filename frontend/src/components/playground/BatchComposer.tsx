@@ -14,8 +14,13 @@ import {
   type BatchOperationDraft,
   type BatchOperationDraft as Draft,
 } from '@/lib/batch-composer';
-import { buildTransactionXdr, NETWORKS, type OperationSpec, type TransactionSpec } from '@/lib/xdr-inspector';
+import {
+  buildTransactionXdr,
+  NETWORKS,
+  type TransactionSpec,
+} from '@/lib/xdr-inspector';
 import { getPublicEnv } from '@/lib/env';
+import FeeEstimatorModal from '@/components/wallet/FeeEstimatorModal';
 
 const OPERATION_KINDS: BatchOperationDraft['type'][] = [
   'payment',
@@ -25,7 +30,7 @@ const OPERATION_KINDS: BatchOperationDraft['type'][] = [
   'transfer',
 ];
 
-type SubmitState = 'idle' | 'signing' | 'submitting' | 'success' | 'error';
+type SubmitState = 'idle' | 'preflighting' | 'signing' | 'submitting' | 'success' | 'error';
 
 const FIELD_CLASS =
   'mt-1 w-full rounded-lg border border-white/10 bg-black/40 px-2 py-1.5 font-mono text-[11px] text-white placeholder:text-zinc-600 focus:border-red-500/40 focus:outline-none';
@@ -42,6 +47,8 @@ interface BatchComposerProps {
   sequence?: string;
   /** Pre-fills the source account; otherwise taken from the wallet. */
   sourceAccount?: string;
+  /** Soroban RPC endpoint for public-network Soroban transactions. */
+  sorobanRpcUrl?: string;
 }
 
 /**
@@ -60,6 +67,7 @@ export default function BatchComposer({
   network = 'testnet',
   sequence,
   sourceAccount,
+  sorobanRpcUrl,
 }: BatchComposerProps) {
   const { publicKey, signTransaction, isConnected } = useWallet();
 
@@ -69,6 +77,9 @@ export default function BatchComposer({
   const [failsAt, setFailsAt] = useState(0);
   const [status, setStatus] = useState<SubmitState>('idle');
   const [message, setMessage] = useState<string>('');
+  const [feeModalOpen, setFeeModalOpen] = useState(false);
+  const [pendingEnvelope, setPendingEnvelope] = useState<string | null>(null);
+  const [pendingOperationCount, setPendingOperationCount] = useState(0);
 
   const source = sourceAccount || publicKey || '';
   const totals = useMemo(() => computeBatchTotals(operations, BATCH_BASE_FEE), [operations]);
@@ -94,6 +105,44 @@ export default function BatchComposer({
   const updateOperation = useCallback((id: string, patch: Partial<Draft>) => {
     setOperations((prev) => prev.map((op) => (op.id === id ? { ...op, ...patch } : op)));
   }, []);
+
+  const submitPreparedEnvelope = useCallback(
+    async (preparedXdr: string, operationCount: number) => {
+      setFeeModalOpen(false);
+      try {
+        setStatus('signing');
+        setMessage(`Requesting one signature for ${operationCount} operations…`);
+        const signedXdr = await signTransaction(preparedXdr, {
+          networkPassphrase: NETWORKS[network],
+        });
+
+        setStatus('submitting');
+        setMessage('Signed. Submitting the envelope…');
+        const response = await fetch(submitUrl(network), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ tx: signedXdr }).toString(),
+        });
+
+        if (!response.ok) {
+          const detail = await response.text();
+          throw new Error(detail.slice(0, 200) || `Horizon returned ${response.status}`);
+        }
+
+        setStatus('success');
+        setMessage(`Batch applied: ${operationCount} operations in one transaction.`);
+        setPendingEnvelope(null);
+      } catch (error) {
+        setStatus('error');
+        setMessage(
+          error instanceof Error
+            ? `${error.message}. Nothing was applied — the batch is atomic.`
+            : 'Signing or submission failed. Nothing was applied.'
+        );
+      }
+    },
+    [network, signTransaction]
+  );
 
   const handleSubmit = useCallback(async () => {
     if (!totals.valid) {
@@ -126,14 +175,14 @@ export default function BatchComposer({
 
     const spec: TransactionSpec = {
       sourceAccount: source,
-      sequence: sequenceNumber,
+      sequence: sequenceNumber ?? '0',
       fee: BATCH_BASE_FEE,
       networkPassphrase: NETWORKS[network],
       memo: { type: 'none' },
       timeoutSeconds: 180,
       operations: operations.map((op) => {
         const { id: _id, label: _label, ...rest } = op;
-        return rest as OperationSpec;
+        return rest;
       }),
     };
 
@@ -144,38 +193,12 @@ export default function BatchComposer({
       return;
     }
 
-    try {
-      setStatus('signing');
-      setMessage(`Requesting one signature for ${built.operationCount} operations…`);
-      // One call, one prompt. The whole batch is in this envelope already.
-      const signedXdr = await signTransaction(built.xdr, {
-        networkPassphrase: NETWORKS[network],
-      });
-
-      setStatus('submitting');
-      setMessage('Signed. Submitting the envelope…');
-      const response = await fetch(submitUrl(network), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ tx: signedXdr }).toString(),
-      });
-
-      if (!response.ok) {
-        const detail = await response.text();
-        throw new Error(detail.slice(0, 200) || `Horizon returned ${response.status}`);
-      }
-
-      setStatus('success');
-      setMessage(`Batch applied: ${built.operationCount} operations in one transaction.`);
-    } catch (error) {
-      setStatus('error');
-      setMessage(
-        error instanceof Error
-          ? `${error.message}. Nothing was applied — the batch is atomic.`
-          : 'Signing or submission failed. Nothing was applied.'
-      );
-    }
-  }, [network, operations, sequence, signTransaction, source, totals]);
+    setPendingEnvelope(built.xdr);
+    setPendingOperationCount(built.operationCount ?? operations.length);
+    setStatus('preflighting');
+    setMessage('Review the live fee and footprint estimate before signing.');
+    setFeeModalOpen(true);
+  }, [network, operations, sequence, source, totals]);
 
   const disabled = !isConnected || operations.length === 0 || totals.valid === false;
 
@@ -497,20 +520,45 @@ export default function BatchComposer({
 
       <button
         onClick={handleSubmit}
-        disabled={disabled || status === 'signing' || status === 'submitting'}
+        disabled={
+          disabled ||
+          feeModalOpen ||
+          status === 'preflighting' ||
+          status === 'signing' ||
+          status === 'submitting'
+        }
         className="w-full rounded-xl bg-red-600 py-3 text-[10px] font-black tracking-widest text-white uppercase transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
         aria-label="Sign and submit batch as a single transaction"
       >
-        {status === 'signing'
-          ? 'Waiting for signature…'
-          : status === 'submitting'
-            ? 'Submitting…'
-            : `Sign & Submit ${totals.operationCount} Operation${totals.operationCount === 1 ? '' : 's'}`}
+        {status === 'preflighting'
+          ? 'Preparing fee estimate…'
+          : status === 'signing'
+            ? 'Waiting for signature…'
+            : status === 'submitting'
+              ? 'Submitting…'
+              : `Sign & Submit ${totals.operationCount} Operation${totals.operationCount === 1 ? '' : 's'}`}
       </button>
 
       {!isConnected && (
         <p className="mt-2 text-center text-[10px] text-zinc-600">Connect a wallet to sign.</p>
       )}
+
+      <FeeEstimatorModal
+        open={feeModalOpen && Boolean(pendingEnvelope)}
+        envelopeXdr={pendingEnvelope ?? ''}
+        networkPassphrase={NETWORKS[network]}
+        horizonUrl={
+          network === 'public' ? 'https://horizon.stellar.org' : getPublicEnv().horizonUrl
+        }
+        rpcUrl={network === 'testnet' ? getPublicEnv().sorobanRpcUrl : sorobanRpcUrl}
+        onConfirm={(preparedXdr) => void submitPreparedEnvelope(preparedXdr, pendingOperationCount)}
+        onCancel={() => {
+          setFeeModalOpen(false);
+          setPendingEnvelope(null);
+          setStatus('idle');
+          setMessage('');
+        }}
+      />
     </section>
   );
 }
