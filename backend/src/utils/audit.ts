@@ -1,6 +1,9 @@
+import crypto from 'crypto';
 import { Request } from 'express';
 import { createHash } from 'crypto';
 import prisma from '../db/index.js';
+import { tamperEvidentAuditService } from '../services/tamperEvidentAuditService.js';
+import { canonicalJson } from '../services/tamperEvidentAuditService.js';
 import logger, { auditLogger, getCorrelationId } from './logger.js';
 
 export interface AuditLogData {
@@ -28,13 +31,7 @@ function buildChainInput(
   action: string,
   payload: Record<string, unknown>
 ): string {
-  return [
-    prevHash ?? '',
-    timestamp,
-    userId ?? '',
-    action,
-    JSON.stringify(payload),
-  ].join('\x00');
+  return [prevHash ?? '', timestamp, userId ?? '', action, JSON.stringify(payload)].join('\x00');
 }
 
 /**
@@ -42,7 +39,33 @@ function buildChainInput(
  * file storage.  Sensitive fields must be stripped by the caller before
  * passing `details`.
  */
-export async function logAudit(data: AuditLogData): Promise<void> {
+export const GENESIS_HASH = '0'.repeat(64);
+
+/** Stable recursive JSON serialization used by the tamper-evident chain. */
+export const canonicalize = canonicalJson;
+
+export function computeRowHash(
+  row: {
+    action: string;
+    entity?: string | null;
+    entityId?: string | null;
+    userId?: string | null;
+    userEmail?: string | null;
+    details?: unknown;
+    ipAddress?: string | null;
+    userAgent?: string | null;
+    createdAt?: Date | string;
+  },
+  prevHash: string
+): string {
+  const serializedRow = JSON.stringify(row);
+  return crypto.createHash('sha256').update(`${serializedRow}||${prevHash}`).digest('hex');
+}
+
+/**
+ * Logs an administrative action to the audit_logs table, maintaining an unbroken cryptographic hash-chain.
+ */
+export async function logAudit(data: AuditLogData) {
   try {
     const timestamp = new Date().toISOString();
     const correlationId = getCorrelationId();
@@ -99,14 +122,28 @@ export async function logAudit(data: AuditLogData): Promise<void> {
       },
     });
 
-    logger.info(
-      `Audit Log: ${data.action} by ${data.userEmail ?? data.userId ?? 'unknown'}`,
-      {
+    // Mirror into the tamper-evident hash chain (BE-009). A failure here is
+    // logged loudly but never blocks the action being audited.
+    try {
+      await tamperEvidentAuditService.record({
+        eventType: data.action,
+        actorId: data.userId ?? null,
+        entity: data.entity ?? null,
+        entityId: data.entityId ?? null,
+        payload: { ...payload, timestamp, legacyHash: hash },
+      });
+    } catch (chainError) {
+      logger.error('Failed to append audit event to hash chain', {
+        error: chainError,
         correlationId,
-        action: data.action,
-        entity: data.entity,
-      }
-    );
+      });
+    }
+
+    logger.info(`Audit Log: ${data.action} by ${data.userEmail ?? data.userId ?? 'unknown'}`, {
+      correlationId,
+      action: data.action,
+      entity: data.entity,
+    });
   } catch (error) {
     logger.error('Failed to create audit log:', {
       error,
@@ -150,8 +187,7 @@ export async function logRequestAudit(
     entity: entity ?? null,
     entityId: entityId ?? null,
     details: details ?? null,
-    ipAddress: (req.ip ?? req.socket?.remoteAddress) ?? null,
+    ipAddress: req.ip ?? req.socket?.remoteAddress ?? null,
     userAgent: (req.headers['user-agent'] as string | undefined) ?? null,
   });
 }
-

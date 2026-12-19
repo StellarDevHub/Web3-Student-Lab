@@ -3,7 +3,7 @@ import activityLogRouter from '../dashboard/activityLog.routes.js';
 import dashboardRoutes from '../dashboard/dashboard.routes.js';
 import feedbackRouter from '../feedback/feedback.routes.js';
 import licenseRoutes from '../licenses/license.routes.js';
-import { optionalWorkspaceMiddleware } from '../middleware/WorkspaceContext.js';
+import { optionalWorkspaceMiddleware, requireWorkspaceMiddleware } from '../middleware/WorkspaceContext.js';
 import { validateWorkspaceMembership } from '../middleware/workspaceMembership.js';
 import userRouter from '../user/routes.js';
 import analyticsRouter from './analytics.routes.js';
@@ -12,11 +12,13 @@ import certificatesRouter from './certificates.routes.js';
 import contractRouter from './contracts.routes.js';
 import coursesRouter from './courses.js';
 import enrollmentsRouter from './enrollments.js';
+import evaluationsRouter from './evaluations.routes.js';
 import exportRouter from './export.routes.js';
 import generatorRouter from './generator/index.js';
 import healthRouter from './health.routes.js';
 import i18nRouter from './i18n.routes.js';
 import learningRoutes from './learning/learning.routes.js';
+import mediaRouter from './media.routes.js';
 import oauthRouter from './oauth.routes.js';
 import osctRouter from './osct/osct.routes.js';
 import playgroundRouter from './playground/index.js';
@@ -36,17 +38,24 @@ import metricsRouter from './metrics.routes.js';
 
 import adminCoursesRouter from './admin/courses.routes.js';
 import adminDLQRouter from './admin/dlq.routes.js';
+import adminQueuesRouter from './admin/queues.routes.js';
+import adminWebhooksRouter from './admin/webhooks.routes.js';
 import apiRouter from './api.js';
+import canvasRouter from './canvas.routes.js';
+import channelsRouter from './channels.routes.js';
 import contributorProofsRouter from './contributor-proofs.routes.js';
 import deployRouter from './deploy.routes.js';
 import didRouter from './did.routes.js';
+import gasStationRouter from './gasStation.routes.js';
+import identityRouter from './identity.routes.js';
+import passkeyRouter from './passkey.routes.js';
 import policyRouter from './policy/policy.routes.js';
 import relayerRouter from './relayer.routes.js';
 import storageRouter from './storage.routes.js';
-import passkeyRouter from './passkey.routes.js';
-import webhooksRouter from './webhooks.js';
-import canvasRouter from './canvas.routes.js';
+import streamsRouter from './streams.routes.js';
 import subscriptionsRouter from './subscriptions.routes.js';
+import sybilRouter from './sybil.routes.js';
+import webhooksRouter from './webhooks.js';
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -65,18 +74,20 @@ router.use('/students', studentsRouter);
 // (#1119). Runs after the workspace context is populated above; requests
 // without an authenticated user or workspace header pass through, while
 // the Prisma extension still applies per-query tenant filtering.
-router.use('/certificates', validateWorkspaceMembership, certificatesRouter);
-router.use('/courses', validateWorkspaceMembership, coursesRouter);
-router.use('/enrollments', validateWorkspaceMembership, enrollmentsRouter);
-router.use('/feedback', validateWorkspaceMembership, feedbackRouter);
-router.use('/learning', validateWorkspaceMembership, learningRoutes);
-router.use('/canvas', validateWorkspaceMembership, canvasRouter);
+router.use('/certificates', requireWorkspaceMiddleware, validateWorkspaceMembership, certificatesRouter);
+router.use('/courses', requireWorkspaceMiddleware, validateWorkspaceMembership, coursesRouter);
+router.use('/enrollments', requireWorkspaceMiddleware, validateWorkspaceMembership, enrollmentsRouter);
+router.use('/feedback', requireWorkspaceMiddleware, validateWorkspaceMembership, feedbackRouter);
+router.use('/learning', requireWorkspaceMiddleware, validateWorkspaceMembership, learningRoutes);
+router.use('/canvas', requireWorkspaceMiddleware, validateWorkspaceMembership, canvasRouter);
 
+router.use('/media', mediaRouter);
 router.use('/dashboard', dashboardRoutes);
 router.use('/dashboard/activity-log', activityLogRouter);
 router.use('/auth', authRoutes);
 router.use('/search', curriculumSearchRouter);
 router.use('/contracts', contractRouter);
+router.use('/evaluations', evaluationsRouter);
 router.use('/notifications', notificationRouter);
 router.use('/notifications/preferences', notificationPreferencesRouter);
 router.use('/security', securityRouter);
@@ -90,13 +101,20 @@ router.use('/playground', playgroundRouter);
 router.use('/export', exportRouter);
 router.use('/deploy', deployRouter);
 router.use('/did', didRouter);
+router.use('/identity', identityRouter);
+router.use('/streams', streamsRouter);
+router.use('/sybil', sybilRouter);
 router.use('/webhooks', webhooksRouter);
 router.use('/admin/dlq', adminDLQRouter);
+router.use('/admin/queues', adminQueuesRouter);
+router.use('/admin/webhooks', adminWebhooksRouter);
 router.use('/admin/courses', adminCoursesRouter);
 router.use('/policy', policyRouter);
 router.use('/storage', storageRouter);
 router.use('/passkey', passkeyRouter);
 router.use('/relayer', relayerRouter);
+router.use('/channels', channelsRouter);
+router.use('/gas-station', gasStationRouter);
 router.use('/subscriptions', subscriptionsRouter);
 router.use('/user', userRouter);
 router.use('/metrics', metricsRouter);
@@ -107,5 +125,8 @@ router.use('/oauth', oauthRouter);
 router.use('/', apiRouter);
 router.use('/tokenomics', tokenomicsRouter);
 router.use('/contributor-proofs', contributorProofsRouter);
+
+// This middleware is now applied at the API root to ensure tenant-scoped routes cannot run unpartitioned.
+router.use(requireWorkspaceMiddleware);
 
 export default router;

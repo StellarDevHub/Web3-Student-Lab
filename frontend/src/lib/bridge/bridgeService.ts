@@ -70,7 +70,7 @@ export function parseBridgeEndpointConfig(raw = process.env.NEXT_PUBLIC_BRIDGE_E
         return normalizeEndpointConfig({
           id: `bridge-${index + 1}`,
           label: label || baseUrl,
-          protocol,
+          protocol: protocol as BridgeProtocol,
           baseUrl,
           assetCode,
         });

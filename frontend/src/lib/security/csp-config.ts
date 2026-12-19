@@ -100,6 +100,7 @@ export function getProductionCSP(nonce?: string): CSPConfig {
   const scriptSrc = [
     "'self'",
     "'strict-dynamic'",
+    'https://cdn.jsdelivr.net',
     ...(nonce ? [`'nonce-${nonce}'`] : []),
   ];
 
@@ -111,8 +112,8 @@ export function getProductionCSP(nonce?: string): CSPConfig {
       // Scripts: nonce + strict-dynamic only (no unsafe-inline / unsafe-eval)
       'script-src': scriptSrc,
 
-      // Styles: self only – inline styles must be avoided in production
-      'style-src': ["'self'"],
+      // Styles: self and trusted cdn
+      'style-src': ["'self'", 'https://cdn.jsdelivr.net'],
 
       // Images: self, data URIs, blobs and HTTPS
       'img-src': ["'self'", 'data:', 'blob:', 'https:'],
@@ -161,7 +162,7 @@ export function getProductionCSP(nonce?: string): CSPConfig {
       'manifest-src': ["'self'"],
     },
     reportOnly: false,
-    reportUri: process.env.NEXT_PUBLIC_CSP_REPORT_URI,
+    reportUri: process.env.NEXT_PUBLIC_CSP_REPORT_URI || '/api/security/csp-report',
   };
 }
 
@@ -190,8 +191,8 @@ export function getDevelopmentCSP(): CSPConfig {
     directives: {
       'default-src': ["'self'"],
       // unsafe-eval needed for Next.js HMR / source maps in dev only
-      'script-src': ["'self'", "'unsafe-eval'", "'unsafe-inline'"],
-      'style-src': ["'self'", "'unsafe-inline'"],
+      'script-src': ["'self'", "'unsafe-eval'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
+      'style-src': ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
       'img-src': ["'self'", 'data:', 'blob:', 'https:', 'http:'],
       'font-src': ["'self'", 'data:'],
       'connect-src': [
@@ -290,9 +291,10 @@ export function sanitizeHtml(dirty: string): string {
 
   // Dynamic import to avoid SSR issues; DOMPurify is a dev/prod dependency.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const DOMPurify = require('dompurify') as typeof import('dompurify');
+  const DOMPurify = (require('dompurify') as { default?: { sanitize: (input: string, options?: object) => string }; sanitize?: (input: string, options?: object) => string });
+  const purifier = DOMPurify.default ?? DOMPurify;
 
-  return DOMPurify.sanitize(dirty, {
+  return purifier.sanitize!(dirty, {
     ALLOWED_TAGS: [
       // Block elements
       'p', 'div', 'section', 'article', 'blockquote', 'pre',
@@ -335,6 +337,7 @@ export function sanitizeHtml(dirty: string): string {
 export function sanitizeText(dirty: string): string {
   if (typeof window === 'undefined') return '';
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const DOMPurify = require('dompurify') as typeof import('dompurify');
-  return DOMPurify.sanitize(dirty, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] });
+  const DOMPurify = require('dompurify') as { default?: { sanitize: (input: string, options?: object) => string }; sanitize?: (input: string, options?: object) => string };
+  const purifier = DOMPurify.default ?? DOMPurify;
+  return purifier.sanitize!(dirty, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] });
 }

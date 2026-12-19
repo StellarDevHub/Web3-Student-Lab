@@ -3,7 +3,7 @@
 import { useAuth } from '@/contexts/AuthContext';
 import React, { useEffect, useState } from 'react';
 import type { Step } from 'react-joyride';
-import { Joyride, STATUS } from 'react-joyride';
+import { Joyride, STATUS, type EventData } from 'react-joyride';
 
 const Onboarding: React.FC = () => {
   const { user } = useAuth();
@@ -30,7 +30,6 @@ const Onboarding: React.FC = () => {
         </div>
       ),
       placement: 'bottom',
-      skipBeacon: true,
     },
     {
       target: '#nav-modules',
@@ -93,7 +92,7 @@ const Onboarding: React.FC = () => {
     },
   ];
 
-  const handleEvent = (data: any) => {
+  const handleEvent = (data: EventData) => {
     const { status } = data;
     if ([STATUS.FINISHED, STATUS.SKIPPED].includes(status as any)) {
       setRun(false);
@@ -116,8 +115,8 @@ const Onboarding: React.FC = () => {
       options={{
         showProgress: true,
         buttons: ['back', 'primary', 'skip'],
-        primaryColor: '#dc2626', // red-600
-        backgroundColor: '#09090b', // zinc-950
+        primaryColor: '#dc2626',
+        backgroundColor: '#09090b',
         textColor: '#ffffff',
         overlayColor: 'rgba(0, 0, 0, 0.75)',
         zIndex: 1000,

@@ -13,6 +13,7 @@ import explorerRouter from './certificates/explorer.routes.js';
 import { certificatePdfGenerator } from '../certificates/PdfGenerator.js';
 import prisma from '../db/index.js';
 import logger from '../utils/logger.js';
+import { idempotency } from '../middleware/idempotency.js';
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -56,8 +57,10 @@ router.get('/:certificateId/download.pdf', async (req, res) => {
     const filename = `certificate-${cert.id}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Certificate-Id', result.certificateId);
     res.setHeader('X-Certificate-Signature', result.signature);
     res.setHeader('X-Certificate-Public-Key', result.publicKeyHex);
+    res.setHeader('X-Certificate-Digest', result.documentDigest);
     res.setHeader('X-Certificate-SHA256', result.sha256);
     return res.send(Buffer.from(result.pdfBytes));
   } catch (error) {
@@ -312,6 +315,7 @@ router.get(
  */
 router.post(
   '/',
+  idempotency(),
   validate(MintCertificateSchema),
   certificateController.mintCertificate.bind(certificateController)
 );

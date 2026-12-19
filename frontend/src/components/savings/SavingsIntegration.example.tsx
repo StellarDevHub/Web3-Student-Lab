@@ -5,7 +5,7 @@
  * functionality into your application.
  */
 
-import { SavingsDashboard } from './SavingsDashboard';
+import SavingsDashboard from './SavingsDashboard';
 import { useState, useEffect } from 'react';
 
 export function SavingsPage() {

@@ -6,7 +6,7 @@ const DATA_PATH = path.join(process.cwd(), 'frontend', 'data', 'contract-registr
 async function ping(url: string) {
   const start = Date.now();
   try {
-    const res = await fetch(url, {method:'POST',headers:{'content-type':'application/json'},body: JSON.stringify({jsonrpc:'2.0',id:1,method:'status',params:[]}),cache:'no-store',timeout:10000});
+    const res = await fetch(url, {method:'POST',headers:{'content-type':'application/json'},body: JSON.stringify({jsonrpc:'2.0',id:1,method:'status',params:[]}),cache:'no-store',signal: AbortSignal.timeout(10_000)});
     const ms = Date.now() - start;
     return { url, ok: res.ok, status: res.status, latency: ms };
   } catch (e) {

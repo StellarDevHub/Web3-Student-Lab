@@ -10,21 +10,21 @@ vi.mock('react-joyride', () => {
         run: props.run,
         stepIndex: props.stepIndex,
         continuous: props.continuous,
-        showProgress: props.showProgress,
-        showSkipButton: props.showSkipButton,
+        showProgress: props.options?.showProgress,
+        showSkipButton: props.options?.buttons?.includes('skip'),
         stepsLength: props.steps?.length,
         tutorialId: props.key,
       })}>
-        <button onClick={() => props.callback?.({ status: 'finished', action: 'next', index: props.steps?.length - 1, type: 'step:after' })}>
+        <button onClick={() => props.onEvent?.({ status: 'finished', action: 'next', index: props.steps?.length - 1, type: 'step:after' })}>
           Finish
         </button>
-        <button onClick={() => props.callback?.({ status: 'skipped', action: 'skip', index: 0, type: 'skip' })}>
+        <button onClick={() => props.onEvent?.({ status: 'skipped', action: 'skip', index: 0, type: 'skip' })}>
           Skip
         </button>
-        <button onClick={() => props.callback?.({ status: 'running', action: 'next', index: 0, type: 'step:after' })}>
+        <button onClick={() => props.onEvent?.({ status: 'running', action: 'next', index: 0, type: 'step:after' })}>
           Next
         </button>
-        <button onClick={() => props.callback?.({ status: 'running', action: 'prev', index: 1, type: 'step:after' })}>
+        <button onClick={() => props.onEvent?.({ status: 'running', action: 'prev', index: 1, type: 'step:after' })}>
           Prev
         </button>
       </div>
@@ -44,19 +44,19 @@ const mockSteps: Step[] = [
     target: 'body',
     content: 'Step 1 content',
     placement: 'center',
-    disableBeacon: true,
+    skipBeacon: true,
   },
   {
     target: '.target-2',
     content: 'Step 2 content',
     placement: 'bottom',
-    disableBeacon: true,
+    skipBeacon: true,
   },
   {
     target: '.target-3',
     content: 'Step 3 content',
     placement: 'top',
-    disableBeacon: true,
+    skipBeacon: true,
   },
 ];
 

@@ -15,7 +15,7 @@ import {
 
 interface RoadmapDetailPanelProps {
   node: RoadmapNodeData | null;
-  allNodes: RoadmapNodeData[];
+  allNodes?: RoadmapNodeData[];
   onNavigate: (nodeId: string) => void;
   onToggleComplete: (nodeId: string, completed: boolean) => void;
   courseTitle: string;
@@ -30,7 +30,7 @@ const STATUS_ICONS = {
 
 export function RoadmapDetailPanel({
   node,
-  allNodes,
+  allNodes = [],
   onNavigate,
   onToggleComplete,
   courseTitle,

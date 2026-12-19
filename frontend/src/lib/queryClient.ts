@@ -6,9 +6,7 @@ const RETRY_DELAY_MS = 10 * 1000;
 
 function makeQueryClient() {
   return new QueryClient({
-    queryCache: new QueryCache({
-      max: 500,
-    }),
+    queryCache: new QueryCache(),
     defaultOptions: {
       queries: {
         staleTime: STALE_TIME_MS,
@@ -17,7 +15,7 @@ function makeQueryClient() {
         refetchOnReconnect: true,
         retry: 1,
         retryDelay: RETRY_DELAY_MS,
-        structuralSharing: 'always',
+        structuralSharing: true,
         placeholderData: undefined,
       },
       mutations: {

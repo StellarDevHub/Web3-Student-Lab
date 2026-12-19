@@ -34,7 +34,7 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const isActive = (href: string) => pathname === href || Boolean(pathname?.startsWith(`${href}/`));
 
   const getNavLabel = (label: string) => {
     const key = `nav.${label.toLowerCase()}`;

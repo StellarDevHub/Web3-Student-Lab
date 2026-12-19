@@ -359,7 +359,7 @@ export function AnalyticsDashboard() {
                   <XAxis dataKey="timestamp" tickFormatter={formatTime} tick={{ fontSize: 12 }} />
                   <YAxis />
                   <Tooltip
-                    labelFormatter={(value) => formatTime(value)}
+                    labelFormatter={(value) => formatTime(Number(value))}
                     formatter={(value) => [value, 'Value']}
                   />
                   <Legend />
@@ -398,7 +398,7 @@ export function AnalyticsDashboard() {
                   <XAxis dataKey="timestamp" tickFormatter={formatTime} tick={{ fontSize: 12 }} />
                   <YAxis />
                   <Tooltip
-                    labelFormatter={(value) => formatTime(value)}
+                    labelFormatter={(value) => formatTime(Number(value))}
                     formatter={(value) => [value, 'Count']}
                   />
                   <Legend />

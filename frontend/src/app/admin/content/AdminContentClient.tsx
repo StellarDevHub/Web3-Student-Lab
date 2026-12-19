@@ -269,7 +269,7 @@ function AdminContentPageImpl() {
             {
               id: `${selectedCourse.id}-task-${Date.now()}-${index}`,
               title: 'New task',
-              type: 'read',
+              type: 'read' as const,
               duration: '10 min',
             },
           ],
@@ -290,7 +290,7 @@ function AdminContentPageImpl() {
             ...level.resources,
             {
               title: 'New resource',
-              type: 'guide',
+              type: 'guide' as const,
               duration: '10 min',
               href: 'https://example.com',
             },
