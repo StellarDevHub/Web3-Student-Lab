@@ -36,6 +36,7 @@ export interface WalletProvider {
   getNetwork?: () => Promise<StellarNetwork | string | null>;
   switchNetwork?: (network: StellarNetwork) => Promise<boolean>;
   signTransaction: (xdr: string, opts?: { networkPassphrase?: string }) => Promise<string>;
+  checkConnection?: () => Promise<string | null>;
   onAccountChange?: (cb: (pk: string | null) => void) => () => void;
   onNetworkChange?: (cb: (net: StellarNetwork | string) => void) => () => void;
 }
@@ -132,11 +133,16 @@ const freighterAdapter: WalletProvider = {
     try {
       access = await requestFreighterAccess();
     } catch (e) {
-      throw new Error('Failed to request access from Freighter. Make sure the extension is unlocked and enabled for this site.');
+      throw new Error(
+        'Failed to request access from Freighter. Make sure the extension is unlocked and enabled for this site.'
+      );
     }
-    
+
     if (!access || access.error || !access.address) {
-      throw new Error(access?.error || 'Freighter did not return an address. Please unlock your wallet and try again.');
+      throw new Error(
+        access?.error ||
+          'Freighter did not return an address. Please unlock your wallet and try again.'
+      );
     }
 
     return access.address;
@@ -173,6 +179,14 @@ const freighterAdapter: WalletProvider = {
       }
     }
     return 'TESTNET';
+  },
+  checkConnection: async () => {
+    const injected = resolveInjectedFreighter();
+    const status = injected?.isConnected
+      ? await injected.isConnected()
+      : await isFreighterConnected();
+    const connected = typeof status === 'boolean' ? status : status.isConnected;
+    return connected ? freighterAdapter.getPublicKey() : null;
   },
   switchNetwork: async (network: StellarNetwork) => {
     if (window.freighter?.setNetwork) {
@@ -291,6 +305,7 @@ const hanaAdapter: WalletProvider = {
       return null;
     }
   },
+  checkConnection: () => hanaAdapter.getPublicKey(),
   getNetwork: async () => 'TESTNET',
   signTransaction: async (xdr: string) => {
     const provider = window.hana || window.stellar?.hana;
@@ -322,6 +337,7 @@ const xBullAdapter: WalletProvider = {
       return null;
     }
   },
+  checkConnection: () => xBullAdapter.getPublicKey(),
   getNetwork: async () => 'TESTNET',
   signTransaction: async (xdr: string, opts?: { networkPassphrase?: string }) => {
     const provider = window.xBull || window.xBullSDK;
@@ -416,6 +432,7 @@ interface WalletContextType {
   activeWallet: string | null;
   isConnecting: boolean;
   isConnected: boolean;
+  isWalletReconnecting: boolean;
   connected: boolean;
   error: string | null;
   activeNetwork: StellarNetwork;
@@ -441,6 +458,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [activeWallet, setActiveWallet] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [isWalletReconnecting, setIsWalletReconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeNetwork, setActiveNetwork] = useState<StellarNetwork>('TESTNET');
   const [walletNetwork, setWalletNetwork] = useState<StellarNetwork | null>(null);
@@ -460,6 +478,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const publicKeyRef = useRef<string | null>(null);
   const activeNetworkRef = useRef<StellarNetwork>('TESTNET');
   const walletNetworkRef = useRef<StellarNetwork | null>(null);
+  const walletCheckInFlightRef = useRef(false);
 
   activeWalletRef.current = activeWallet;
   publicKeyRef.current = publicKey;
@@ -569,22 +588,30 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   // ---------------------------------------------------------------------------
   // Background Watchdog
   //
-  // Polls Freighter every WATCHDOG_INTERVAL_MS milliseconds. When the active
-  // account or network inside the extension changes (key rotation, network
-  // switch) we update the React state in-place so all consuming components
-  // re-render without requiring a page reload.
+  // Poll authorized providers with non-prompting checks. On temporary
+  // unavailability, keep the wallet session and expose reconnect status.
   //
-  // The watchdog is only active while a Freighter wallet session is live.
+  // Only providers with a non-prompting connection check are polled.
   // ---------------------------------------------------------------------------
   useEffect(() => {
     const tick = async () => {
-      // Only watch Freighter sessions.
-      if (activeWalletRef.current?.toLowerCase() !== 'freighter') return;
+      if (document.visibilityState !== 'visible') return;
       if (!publicKeyRef.current) return;
+      const provider = WALLET_PROVIDERS.find(
+        (candidate) => candidate.name.toLowerCase() === activeWalletRef.current?.toLowerCase()
+      );
+      if (!provider?.checkConnection) return;
+      if (walletCheckInFlightRef.current) return;
 
+      walletCheckInFlightRef.current = true;
       try {
         // --- Account change detection ---
-        const liveAddress = await freighterAdapter.getPublicKey();
+        const liveAddress = await provider.checkConnection();
+        if (!liveAddress) {
+          setIsWalletReconnecting(true);
+          return;
+        }
+        setIsWalletReconnecting(false);
         if (liveAddress && liveAddress !== publicKeyRef.current) {
           setPublicKey(liveAddress);
           saveSessionKey(liveAddress);
@@ -600,34 +627,34 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           }
           sendTransaction({
             type: 'WALLET_CONNECTED',
-            walletName: activeWalletRef.current,
+            walletName: activeWalletRef.current ?? provider.name,
             publicKey: liveAddress,
           });
-        } else if (!liveAddress) {
-          // Extension was locked or disconnected.
-          setPublicKey(null);
-          setActiveWallet(null);
-          setWalletNetwork(null);
-          clearSessionKey();
-          localStorage.removeItem('stellar_wallet');
-          sendTransaction({ type: 'DISCONNECT_WALLET' });
-          return;
         }
 
         // --- Network change detection ---
-        if (freighterAdapter.getNetwork) {
-          const liveNet = (await freighterAdapter.getNetwork()) as StellarNetwork | null;
+        if (provider.getNetwork) {
+          const liveNet = (await provider.getNetwork()) as StellarNetwork | null;
           if (liveNet && liveNet !== walletNetworkRef.current) {
             setWalletNetwork(liveNet);
           }
         }
       } catch {
-        // Extension temporarily unavailable; continue polling.
+        setIsWalletReconnecting(true);
+      } finally {
+        walletCheckInFlightRef.current = false;
       }
     };
 
-    const id = setInterval(tick, WATCHDOG_INTERVAL_MS);
-    return () => clearInterval(id);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void tick();
+    };
+    const id = setInterval(() => void tick(), WATCHDOG_INTERVAL_MS);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
     // All latest values are read via refs; no reactive deps needed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sendTransaction]);
@@ -656,6 +683,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       sendTransaction({ type: 'CONNECT_WALLET', walletName: provider.name });
       try {
         const pk = await provider.connect();
+        setIsWalletReconnecting(false);
         setPublicKey(pk);
         setActiveWallet(provider.name);
         await updateWalletNetwork(provider);
@@ -732,6 +760,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setPublicKey(null);
     setActiveWallet(null);
     setWalletNetwork(null);
+    setIsWalletReconnecting(false);
     clearSessionKey();
     localStorage.removeItem('stellar_wallet');
     sendTransaction({ type: 'DISCONNECT_WALLET' });
@@ -744,10 +773,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
-          localStorage.setItem(
-            'stellar_wallet',
-            JSON.stringify({ ...parsed, network })
-          );
+          localStorage.setItem('stellar_wallet', JSON.stringify({ ...parsed, network }));
         } catch {}
       }
     }
@@ -767,8 +793,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     [activeWallet, setAppNetwork]
   );
 
-  const isNetworkDivergent =
-    walletNetwork !== null && walletNetwork !== activeNetwork;
+  const isNetworkDivergent = walletNetwork !== null && walletNetwork !== activeNetwork;
 
   const signTransaction = useCallback(
     async (xdr: string, opts?: { networkPassphrase?: string }) => {
@@ -803,6 +828,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         activeWallet,
         isConnecting,
         isConnected: !!publicKey,
+        isWalletReconnecting,
         connected: !!publicKey,
         error,
         activeNetwork,

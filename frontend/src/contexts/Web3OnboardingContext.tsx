@@ -45,14 +45,15 @@ const ONBOARDING_STEPS: Step[] = [
   },
   {
     target: '.deploy-contract-btn',
-    content: 'Finally, deploy your very first smart contract! This will require a transaction signature.',
+    content:
+      'Finally, deploy your very first smart contract! This will require a transaction signature.',
     placement: 'top',
     disableBeacon: true,
-  }
+  },
 ];
 
 export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) => {
-  const { isConnected } = useWallet();
+  useWallet();
   const [state, setState] = useState<OnboardingState>({
     hasCompletedWalletCreation: false,
     hasReceivedTokens: false,
@@ -64,6 +65,15 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
   const [steps, setSteps] = useState<Step[]>(ONBOARDING_STEPS);
   const [run, setRun] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
+  const [isPageVisible, setIsPageVisible] = useState(true);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      setIsPageVisible(document.visibilityState === 'visible');
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
 
   // Fetch initial state from backend
   useEffect(() => {
@@ -111,7 +121,7 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
     const newState = { ...state, [stepName]: true };
     setState(newState);
     await saveStateToBackend({ [stepName]: true });
-    
+
     // Auto-advance logic based on step completion
     if (stepName === 'hasCompletedWalletCreation' && stepIndex === 1) {
       nextStep();
@@ -150,16 +160,16 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
       // We can intercept the next action
       if (action === ACTIONS.NEXT) {
         if (index === 1 && !state.hasCompletedWalletCreation) {
-           // Wait for wallet creation
-           return; // Do not advance stepIndex manually, let completeStep handle it
+          // Wait for wallet creation
+          return; // Do not advance stepIndex manually, let completeStep handle it
         }
         if (index === 2 && !state.hasReceivedTokens) {
-           return; // Wait for tokens
+          return; // Wait for tokens
         }
         if (index === 3 && !state.hasDeployedContract) {
-           return; // Wait for contract deploy
+          return; // Wait for contract deploy
         }
-        
+
         const nextIndex = index + (action === ACTIONS.PREV ? -1 : 1);
         setStepIndex(nextIndex);
         await saveStateToBackend({ currentStepIndex: nextIndex });
@@ -184,7 +194,7 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
     >
       <Joyride
         steps={steps}
-        run={run}
+        run={run && isPageVisible}
         stepIndex={stepIndex}
         continuous={true}
         showProgress={true}

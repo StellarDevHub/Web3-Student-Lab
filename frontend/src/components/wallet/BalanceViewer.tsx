@@ -33,23 +33,27 @@ function getHorizonUrl(network: string): string {
 }
 
 export function BalanceViewer() {
-  const { publicKey, activeNetwork } = useWallet();
+  const { publicKey, activeNetwork, activeWallet, isWalletReconnecting, isConnecting, connect } =
+    useWallet();
   const [balances, setBalances] = useState<WalletBalance[]>([]);
   const [deltas, setDeltas] = useState<BalanceDelta[]>([]);
-  const [streamStatus, setStreamStatus] = useState<'connecting' | 'live' | 'reconnecting'>('connecting');
+  const [streamStatus, setStreamStatus] = useState<'connecting' | 'live' | 'reconnecting'>(
+    'connecting'
+  );
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reconnectError, setReconnectError] = useState<string | null>(null);
   const previousBalances = useRef<Record<string, number>>({});
   const deltaTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refreshBalances = useCallback(
-    async (server: Server, accountId: string, announceChanges: boolean) => {
+    async (server: Horizon.Server, accountId: string, announceChanges: boolean) => {
       try {
         const account = await server.loadAccount(accountId);
         const nextBalances = account.balances.map((balance) => {
           const isNative = balance.asset_type === 'native';
-          const code = isNative ? 'XLM' : balance.asset_code;
-          const issuer = isNative ? null : balance.asset_issuer;
+          const code = isNative ? 'XLM' : 'asset_code' in balance ? balance.asset_code : 'LP';
+          const issuer = isNative || !('asset_issuer' in balance) ? null : balance.asset_issuer;
           return {
             key: isNative ? 'native' : `${code}:${issuer}`,
             code,
@@ -104,12 +108,16 @@ export function BalanceViewer() {
       if (active) await refreshBalances(server, publicKey, announceChanges);
     };
 
-    const closeStream = server.effects().forAccount(publicKey).cursor('now').stream({
-      onmessage: () => void refresh(true),
-      onerror: () => {
-        if (active) setStreamStatus('reconnecting');
-      },
-    });
+    const closeStream = server
+      .effects()
+      .forAccount(publicKey)
+      .cursor('now')
+      .stream({
+        onmessage: () => void refresh(true),
+        onerror: () => {
+          if (active) setStreamStatus('reconnecting');
+        },
+      });
 
     void refresh(false);
 
@@ -127,6 +135,18 @@ export function BalanceViewer() {
     setIsRefreshing(false);
   };
 
+  const handleWalletReconnect = async () => {
+    if (!activeWallet) return;
+    setReconnectError(null);
+    try {
+      await connect(activeWallet);
+    } catch (reconnectFailure) {
+      setReconnectError(
+        reconnectFailure instanceof Error ? reconnectFailure.message : 'Wallet reconnect failed.'
+      );
+    }
+  };
+
   return (
     <section className="mt-6 rounded-lg border border-white/10 bg-zinc-900 p-5" aria-live="polite">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -134,36 +154,58 @@ export function BalanceViewer() {
           <h2 className="text-lg font-bold text-white">Balances</h2>
           <p className="mt-1 text-xs text-gray-400">
             {streamStatus === 'live' ? 'Live from Horizon' : 'Horizon stream reconnecting'}
-            {' · '}{activeNetwork}
+            {' · '}
+            {activeNetwork}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleRefresh}
-          disabled={isRefreshing}
-          aria-label="Refresh balances"
-          title="Refresh balances"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-white/15 text-gray-200 transition hover:bg-white/10 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-        </button>
+        <div className="flex items-center gap-2">
+          {isWalletReconnecting && activeWallet && (
+            <button
+              type="button"
+              onClick={() => void handleWalletReconnect()}
+              disabled={isConnecting}
+              className="rounded-full border border-amber-400/30 bg-amber-400/5 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-400/10 disabled:opacity-50"
+            >
+              Reconnect {activeWallet}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+            aria-label="Refresh balances"
+            title="Refresh balances"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-white/15 text-gray-200 transition hover:bg-white/10 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
       </div>
 
       {error && <p className="mb-3 text-sm text-red-300">{error}</p>}
+      {reconnectError && <p className="mb-3 text-sm text-amber-200">{reconnectError}</p>}
 
       {balances.length > 0 ? (
         <ul className="divide-y divide-white/10">
           {balances.map((balance) => (
-            <li key={balance.key} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
+            <li
+              key={balance.key}
+              className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0"
+            >
               <div>
                 <p className="font-semibold text-white">{balance.code}</p>
                 {balance.issuer && (
-                  <p className="max-w-64 truncate font-mono text-xs text-gray-500" title={balance.issuer}>
+                  <p
+                    className="max-w-64 truncate font-mono text-xs text-gray-500"
+                    title={balance.issuer}
+                  >
                     {balance.issuer}
                   </p>
                 )}
               </div>
-              <p className="font-mono text-sm tabular-nums text-gray-100">{formatAmount(balance.amount)}</p>
+              <p className="font-mono text-sm tabular-nums text-gray-100">
+                {formatAmount(balance.amount)}
+              </p>
             </li>
           ))}
         </ul>
@@ -182,7 +224,8 @@ export function BalanceViewer() {
                   : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
               }`}
             >
-              {delta.amount > 0 ? '+' : ''}{formatAmount(delta.amount)} {delta.code}
+              {delta.amount > 0 ? '+' : ''}
+              {formatAmount(delta.amount)} {delta.code}
             </p>
           ))}
         </div>

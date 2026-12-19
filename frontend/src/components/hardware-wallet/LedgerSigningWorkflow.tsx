@@ -16,7 +16,9 @@ export default function LedgerSigningWorkflow() {
     error,
     warning,
     devicePrompt,
+    needsReconnect,
     connect,
+    reconnect,
     disconnect,
     signTransaction,
     discoverAccounts,
@@ -58,6 +60,23 @@ export default function LedgerSigningWorkflow() {
           Sign Stellar XDR transactions directly on your Ledger device via the Stellar app.
         </p>
       </div>
+
+      {needsReconnect && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-200"
+          role="status"
+        >
+          <span>Ledger connection paused. Reconnect to continue.</span>
+          <button
+            type="button"
+            className="rounded-full border border-amber-500/40 px-3 py-1 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/10 disabled:opacity-50"
+            disabled={isBusy}
+            onClick={() => void reconnect()}
+          >
+            Reconnect Ledger
+          </button>
+        </div>
+      )}
 
       {/* Status bar */}
       <div className="grid gap-3 sm:grid-cols-3">
@@ -135,7 +154,10 @@ export default function LedgerSigningWorkflow() {
         <div className="space-y-2">
           <p className="text-sm font-medium text-slate-300">Discovered accounts</p>
           {accounts.map((acc) => (
-            <div key={acc.path} className="rounded-lg border border-slate-800 bg-slate-900 p-3 font-mono text-xs text-slate-300">
+            <div
+              key={acc.path}
+              className="rounded-lg border border-slate-800 bg-slate-900 p-3 font-mono text-xs text-slate-300"
+            >
               <span className="text-slate-500 mr-2">{acc.path}</span>
               {acc.address}
             </div>
@@ -168,7 +190,9 @@ export default function LedgerSigningWorkflow() {
       {signature && (
         <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4">
           <p className="text-sm font-medium text-emerald-300">Signature</p>
-          <pre className="mt-2 overflow-x-auto break-all font-mono text-xs text-emerald-200">{signature}</pre>
+          <pre className="mt-2 overflow-x-auto break-all font-mono text-xs text-emerald-200">
+            {signature}
+          </pre>
         </div>
       )}
 
