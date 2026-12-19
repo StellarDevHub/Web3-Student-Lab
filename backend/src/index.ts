@@ -9,6 +9,7 @@ import { livenessHandler, readinessHandler } from './routes/health.routes.js';
 import routes from './routes/index.js';
 import { runStartupMigrations } from './db/startupMigrations.js';
 import logger from './utils/logger.js';
+import { shutdownCoordinator } from './utils/shutdown.js';
 import { getSentryErrorHandler, getSentryRequestHandler, initializeSentry } from './utils/sentry.js';
 
 dotenv.config();
@@ -77,11 +78,18 @@ app.use('/api', apiRouter);
 app.use(getSentryErrorHandler());
 
 if (process.env.NODE_ENV !== 'test') {
+  shutdownCoordinator.listen();
+
   runStartupMigrations()
     .then(() => {
-      app.listen(port, () => {
+      if (shutdownCoordinator.isShuttingDown) {
+        return;
+      }
+
+      const server = app.listen(port, () => {
         console.log(`Server is running on port ${port}`);
       });
+      shutdownCoordinator.setServer(server);
     })
     .catch((error) => {
       logger.error('refusing to serve traffic until migrations succeed', error);

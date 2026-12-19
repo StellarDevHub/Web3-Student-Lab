@@ -12,6 +12,7 @@
 
 import { Queue, type JobsOptions } from 'bullmq';
 import logger from '../utils/logger.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 
 // ---------------------------------------------------------------------------
 // Queue name constant — shared by worker so both reference the same Redis key
@@ -171,3 +172,5 @@ export async function closeCompileQueue(): Promise<void> {
   await compileQueue.close();
   logger.info('[compileQueue] Queue closed');
 }
+
+shutdownCoordinator.registerQueue(closeCompileQueue);

@@ -10,6 +10,7 @@ import {
 import type { DeadLetterWebhookJob, WebhookDeliveryJobData } from './types.js';
 import { recordDeliveryState } from './dispatcher.js';
 import workerRegistry from '../../metrics/WorkerRegistry.js';
+import { shutdownCoordinator } from '../../utils/shutdown.js';
 
 const requestTimeoutMs = Number(process.env.WEBHOOK_REQUEST_TIMEOUT_MS || '10000');
 
@@ -254,3 +255,5 @@ export const stopWebhookWorker = async (): Promise<void> => {
   webhookWorker = null;
   workerRegistry.markStopped('webhook-delivery');
 };
+
+shutdownCoordinator.registerWorker(stopWebhookWorker);

@@ -3,6 +3,7 @@ import config from '../config/env.config.js';
 import { encryptionMiddleware } from '../middleware/prismaEncryption.js';
 import { getWorkspaceId } from '../middleware/WorkspaceContext.js';
 import logger from '../utils/logger.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 import { getDatabaseRoleForOperation } from './requestContext.js';
 import { workspaceModels } from './workspaceModels.js';
 
@@ -256,3 +257,7 @@ if (process.env.NODE_ENV !== 'production') {
 
 export { prisma, readPrisma };
 export default routedPrisma as PrismaClient;
+
+shutdownCoordinator.registerClient(async () => {
+  await Promise.all([prisma.$disconnect(), readPrisma.$disconnect()]);
+});

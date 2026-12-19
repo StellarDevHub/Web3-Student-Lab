@@ -14,6 +14,7 @@
  */
 
 import { redisConnection } from './redis.js';
+import { closeRedisClient, shutdownCoordinator } from './shutdown.js';
 
 export interface WsMessage {
   type: string;
@@ -102,11 +103,13 @@ export function createWsSync(
     if (subscriberClient) {
       await subscriberClient.unsubscribe(channelName);
       if (subscriberClient !== redis && subscriberClient.quit) {
-        await subscriberClient.quit();
+        await closeRedisClient(subscriberClient);
       }
       subscriberClient = null;
     }
   }
+
+  shutdownCoordinator.registerClient(destroy);
 
   return { publish, subscribe, destroy };
 }

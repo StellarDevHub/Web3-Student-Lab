@@ -1,9 +1,17 @@
 import { Queue, Worker } from 'bullmq';
 import logger from '../../utils/logger.js';
+import { shutdownCoordinator } from '../../utils/shutdown.js';
 
 const connection = { host: process.env.REDIS_HOST || 'localhost', port: parseInt(process.env.REDIS_PORT || '6379') };
+const emailWorkers = new Set<Worker>();
 
 export const emailQueue = new Queue('email-delivery', { connection });
+
+shutdownCoordinator.registerWorker(async () => {
+  await Promise.all([...emailWorkers].map((worker) => worker.close()));
+  emailWorkers.clear();
+});
+shutdownCoordinator.registerQueue(() => emailQueue.close());
 
 export interface EmailJobData {
   to: string;
@@ -88,5 +96,6 @@ export function processEmailQueue() {
     return { delivered: false, reason: 'No provider configured' };
   }, { connection });
 
+  emailWorkers.add(worker);
   return worker;
 }

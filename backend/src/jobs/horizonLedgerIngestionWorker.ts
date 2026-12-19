@@ -14,6 +14,7 @@
  */
 
 import logger from '../utils/logger.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 import {
   HorizonLedgerIngestionEngine,
   type StellarLedgerRecord,
@@ -94,6 +95,7 @@ export class HorizonLedgerIngestionWorker {
     this.batchSize = options.batchSize ?? 50;
     this.fetchFn = options.fetchFn ?? fetch;
     this.startSequence = options.startSequence;
+    shutdownCoordinator.registerWorker(() => this.stop());
   }
 
   /**

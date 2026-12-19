@@ -24,6 +24,7 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import { broadcastEvent } from '../websocket/gateway.js';
 import logger from '../utils/logger.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 import {
   COMPILE_QUEUE_NAME,
   type CompileJobData,
@@ -311,5 +312,7 @@ export async function closeCompileWorker(): Promise<void> {
   await compileWorker.close();
   logger.info('[compileWorker] Worker closed');
 }
+
+shutdownCoordinator.registerWorker(closeCompileWorker);
 
 export default compileWorker;

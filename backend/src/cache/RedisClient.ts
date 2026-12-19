@@ -1,6 +1,7 @@
 import Ioredis, { Cluster } from 'ioredis';
 import { REDIS_MODE, redisClusterConfig, redisConfig, redisSentinelConfig } from '../config/redis.config.js';
 import logger from '../utils/logger.js';
+import { closeRedisClient, shutdownCoordinator } from '../utils/shutdown.js';
 
 type RedisClientType = InstanceType<typeof Ioredis.default> | InstanceType<typeof Cluster>;
 
@@ -156,31 +157,17 @@ class RedisClient {
   }
 
   async disconnect(): Promise<void> {
-    if (this.client) {
-      try {
-        await this.client.quit();
-      } catch (error) {
-        logger.warn('Error during Redis disconnect:', error);
-        // Force disconnect if quit fails
-        await this.client.disconnect();
-      }
-    }
-
-    if (this.pubClient && this.pubClient !== this.client) {
-      try {
-        await this.pubClient.quit();
-      } catch (error) {
-        logger.warn('Error during Redis pubClient disconnect:', error);
-      }
-    }
-
-    if (this.subClient && this.subClient !== this.client) {
-      try {
-        await this.subClient.quit();
-      } catch (error) {
-        logger.warn('Error during Redis subClient disconnect:', error);
-      }
-    }
+    const clients = new Set([this.client, this.pubClient, this.subClient]);
+    await Promise.all(
+      [...clients].filter((client): client is RedisClientType => client !== null).map(async (client) => {
+        try {
+          await closeRedisClient(client);
+        } catch (error) {
+          logger.warn('Error during Redis disconnect; forcing disconnect:', error);
+          client.disconnect();
+        }
+      })
+    );
 
     this.client = null;
     this.pubClient = null;
@@ -232,4 +219,8 @@ class RedisClient {
   }
 }
 
-export default RedisClient.getInstance();
+const redisClient = RedisClient.getInstance();
+
+shutdownCoordinator.registerClient(() => redisClient.disconnect());
+
+export default redisClient;
