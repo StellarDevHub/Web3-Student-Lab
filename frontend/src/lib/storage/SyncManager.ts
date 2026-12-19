@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * SyncManager — FE-070: Offline-first storage engine with vector-clock
- * conflict tracking and automated two-way sync.
+ * SyncManager — FE-070 / FE-122: Offline-first storage engine with vector-clock
+ * conflict tracking, automated two-way sync, and debounced Y.Doc persistence.
  *
  * Design decisions:
  * - Vector clocks (one entry per device/tab) give us a partial ordering of
@@ -10,25 +10,31 @@
  *   also maintained so callers that only need total-order comparison can use
  *   it without understanding the full vector.
  * - Every code-editor mutation is stored in the `code_mutations` IDB object
- *   store with its vector clock snapshot. On reconnect, `twoWaySync` fetches
- *   the server's view, compares clocks, and surfaces genuine conflicts rather
- *   than silently overwriting either side.
+ *   store (inside the `web3-student-lab-sync` database) with its vector clock
+ *   snapshot. On reconnect, `twoWaySync` fetches the server's view, compares
+ *   clocks, and surfaces genuine conflicts rather than silently overwriting
+ *   either side.
+ * - Y.Doc snapshots are persisted as raw binary `Uint8Array` updates in the
+ *   `ydoc_snapshots` store of `web3-student-lab-sync` (with legacy CSV
+ *   metadata fallback on read), debounced by 300ms and flushed on `pagehide`
+ *   / `visibilitychange` so typing never stalls on serialization.
  * - Conflict resolution is intentionally left to the caller (via the
  *   `onConflict` callback) so the UI can show an interactive diff modal.
  */
 
+import * as Y from 'yjs';
 import { DatabaseManager } from '@/lib/storage/DatabaseManager';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-/** Lamport clock value: an integer ≥ 0, monotonically increasing. */
+/** Lamport clock value: an integer >= 0, monotonically increasing. */
 export type LamportTimestamp = number;
 
 /**
  * Vector clock: maps each device/tab identifier to its last known Lamport
- * tick.  A missing entry is equivalent to 0.
+ * tick. A missing entry is equivalent to 0.
  */
 export type VectorClock = Record<string, LamportTimestamp>;
 
@@ -85,15 +91,33 @@ export interface SyncBackendAdapter {
   pushMutation(mutation: CodeMutation): Promise<RemoteSnapshot>;
 }
 
+export interface YDocPersistenceOptions {
+  debounceMs?: number;
+}
+
+export interface YDocPersistenceController {
+  flush: () => Promise<void>;
+  dispose: () => void;
+}
+
+interface YDocSnapshotRecord {
+  id: string;
+  snapshot: Uint8Array;
+  updatedAt: number;
+}
+
 // ---------------------------------------------------------------------------
-// IndexedDB store name
+// IndexedDB store & metadata constants
 // ---------------------------------------------------------------------------
 
 const MUTATIONS_STORE = 'code_mutations';
+const YDOC_SNAPSHOTS_STORE = 'ydoc_snapshots';
+const SYNC_DB_VERSION = 2;
+const DEFAULT_YDOC_DEBOUNCE_MS = 300;
+
 const VECTOR_CLOCK_META_KEY = 'sync:vector-clock';
 const LAMPORT_META_KEY = 'sync:lamport';
 const DEVICE_ID_META_KEY = 'sync:device-id';
-const DB_VERSION_BUMP = 4; // bump triggers onupgradeneeded in DatabaseManager
 
 // ---------------------------------------------------------------------------
 // SyncManager
@@ -110,7 +134,7 @@ export class SyncManager {
   private _deviceId: string | null = null;
 
   /**
-   * Unique suffix for the mutations IDB instance.  Allows tests to create
+   * Unique suffix for the mutations IDB instance. Allows tests to create
    * isolated managers without shared IDB state.
    */
   private readonly _dbSuffix: string;
@@ -218,23 +242,22 @@ export class SyncManager {
     for (const [id, tick] of Object.entries(remote)) {
       merged[id] = Math.max(merged[id] ?? 0, tick);
     }
-    // Advance our own entry after the merge.
     merged[deviceId] = (merged[deviceId] ?? 0) + 1;
     await this.setVectorClock(merged);
-    // Keep Lamport in sync.
+
     const maxRemote = Math.max(0, ...Object.values(remote));
-    const local_lamport = await this.getLamport();
-    const newLamport = Math.max(local_lamport, maxRemote) + 1;
+    const localLamport = await this.getLamport();
+    const newLamport = Math.max(localLamport, maxRemote) + 1;
     await this.setLamport(newLamport);
     return { ...merged };
   }
 
   // -------------------------------------------------------------------------
-  // Mutation persistence (IndexedDB via DatabaseManager)
+  // Mutation persistence (IndexedDB via web3-student-lab-sync)
   // -------------------------------------------------------------------------
 
   /**
-   * Persist a code-editor mutation.  Automatically ticks the vector clock.
+   * Persist a code-editor mutation. Automatically ticks the vector clock.
    * Returns the stored mutation record.
    */
   async recordMutation(path: string, content: string): Promise<CodeMutation> {
@@ -269,16 +292,13 @@ export class SyncManager {
   }
 
   async deleteMutation(id: string): Promise<void> {
-    const db = await (this.dbManager as unknown as { openDb(): Promise<IDBDatabase> }).openDb?.();
-    if (!db) {
-      // Fallback: use metadata store with a prefixed key.
-      return this.dbManager.setMetadata(`mutation-tombstone:${id}`, 'deleted');
-    }
-    return new Promise((resolve, reject) => {
+    const db = await this.openMutationDb();
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(MUTATIONS_STORE, 'readwrite');
-      tx.objectStore(MUTATIONS_STORE).delete(id);
+      const req = tx.objectStore(MUTATIONS_STORE).delete(id);
+      req.onerror = () => reject(req.error ?? new Error(`Failed to delete mutation ${id}`));
+      tx.onabort = () => reject(tx.error ?? new Error(`Transaction aborted deleting ${id}`));
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
     });
   }
 
@@ -310,7 +330,6 @@ export class SyncManager {
         return true;
       }
 
-      // Deduplicate: for each path keep only the latest pending mutation.
       const latestByPath = new Map<string, CodeMutation>();
       for (const m of pending) {
         const existing = latestByPath.get(m.path);
@@ -325,12 +344,10 @@ export class SyncManager {
 
       const conflicts: SyncConflict[] = [];
 
-      for (const entry of Array.from(latestByPath.entries())) {
-        const [path, local] = entry;
+      for (const [path, local] of Array.from(latestByPath.entries())) {
         const remote = remoteByPath.get(path);
 
         if (!remote) {
-          // Server has no record → push directly.
           const pushed = await this.adapter.pushMutation(local);
           await this.mergeClock(pushed.vectorClock);
           await this.markMutationSynced(local.id);
@@ -340,16 +357,13 @@ export class SyncManager {
         const relation = compareVectorClocks(local.vectorClock, remote.vectorClock);
 
         if (relation === 'after' || relation === 'equal') {
-          // Local is strictly newer → push wins.
           const pushed = await this.adapter.pushMutation(local);
           await this.mergeClock(pushed.vectorClock);
           await this.markMutationSynced(local.id);
         } else if (relation === 'before') {
-          // Remote is strictly newer → accept remote, discard local pending.
           await this.mergeClock(remote.vectorClock);
           await this.markMutationSynced(local.id);
         } else {
-          // Concurrent edits (concurrent) → conflict.
           conflicts.push({ path, local, remote });
         }
       }
@@ -403,14 +417,12 @@ export class SyncManager {
       const pushed = await this.adapter.pushMutation(resolved);
       await this.mergeClock(pushed.vectorClock);
       await this.markMutationSynced(resolved.id);
-      // Also clear the original conflicting mutation.
       await this.markMutationSynced(conflict.local.id);
     } catch (err) {
       console.error('[SyncManager] resolveConflict push error:', err);
       this.setState('error');
     }
 
-    // Re-evaluate overall state after resolution.
     const remaining = await this.getPendingMutations();
     if (remaining.length === 0) {
       this.setState('idle');
@@ -451,45 +463,110 @@ export class SyncManager {
     window.localStorage.setItem(this.PENDING_KEY, JSON.stringify(ids));
   }
 
-  // Kept for backward compatibility — alias for getPendingChangeIds
   getPendingChanges(): string[] {
     return this.getPendingChangeIds();
   }
 
   // -------------------------------------------------------------------------
-  // Yjs helpers (kept for backward compat)
+  // Yjs binary persistence (debounced Uint8Array + pagehide flush)
   // -------------------------------------------------------------------------
 
   attachYDocPersistence(
-    doc: import('yjs').Doc,
+    doc: Y.Doc,
     storageKey: string,
-  ): () => Promise<void> {
-    // Lazy import to avoid bundling yjs unconditionally.
-    let Y: typeof import('yjs');
-    const persist = async () => {
+    options: YDocPersistenceOptions = {},
+  ): YDocPersistenceController {
+    const debounceMs = options.debounceMs ?? DEFAULT_YDOC_DEBOUNCE_MS;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let disposed = false;
+    let queue: Promise<void> = Promise.resolve();
+
+    const clearPendingTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const persistSnapshot = async (): Promise<void> => {
+      const snapshot = Y.encodeStateAsUpdate(doc);
       try {
-        if (!Y) Y = await import('yjs');
-        const update = Y.encodeStateAsUpdate(doc);
-        const serialized = Array.from(update).join(',');
-        await this.dbManager.setMetadata(`ydoc:${storageKey}`, serialized);
+        await this.writeYDocSnapshot(storageKey, snapshot);
       } catch {
         this.setState('error');
       }
     };
-    doc.on('update', persist);
-    return async () => {
-      doc.off('update', persist);
-      await persist();
+
+    const flush = async (): Promise<void> => {
+      clearPendingTimer();
+      if (disposed) return;
+      queue = queue.catch(() => undefined).then(persistSnapshot);
+      await queue;
     };
+
+    const schedulePersist = () => {
+      if (disposed) return;
+      clearPendingTimer();
+      timer = setTimeout(() => {
+        timer = null;
+        void flush();
+      }, debounceMs);
+    };
+
+    const onPageHide = () => {
+      void flush();
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        void flush();
+      }
+    };
+
+    doc.on('update', schedulePersist);
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', onPageHide);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      clearPendingTimer();
+      doc.off('update', schedulePersist);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', onPageHide);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
+
+    return { flush, dispose };
   }
 
-  async restoreYDoc(doc: import('yjs').Doc, storageKey: string): Promise<void> {
-    let Y: typeof import('yjs');
-    const stored = await this.dbManager.getMetadata(`ydoc:${storageKey}`);
-    if (!stored?.value) return;
-    if (!Y!) Y = await import('yjs');
-    const bytes = new Uint8Array(stored.value.split(',').map(Number));
-    if (bytes.length > 0) Y.applyUpdate(doc, bytes);
+  async restoreYDoc(doc: Y.Doc, storageKey: string): Promise<void> {
+    const record = await this.readYDocSnapshot(storageKey);
+    if (record?.snapshot && record.snapshot.byteLength > 0) {
+      Y.applyUpdate(doc, record.snapshot);
+      return;
+    }
+
+    // Backward-compatible read path for legacy comma-separated metadata snapshots.
+    const legacy = await this.dbManager.getMetadata(`ydoc:${storageKey}`);
+    if (!legacy?.value) return;
+    const bytes = new Uint8Array(
+      legacy.value
+        .split(',')
+        .map((part) => Number(part.trim()))
+        .filter((n) => Number.isFinite(n)),
+    );
+    if (bytes.length > 0) {
+      Y.applyUpdate(doc, bytes);
+    }
   }
 
   async syncPendingUploads(runUpload: (changeId: string) => Promise<void>): Promise<void> {
@@ -511,26 +588,18 @@ export class SyncManager {
   }
 
   // -------------------------------------------------------------------------
-  // Private IDB helpers for the mutations store
+  // Private IDB helpers for the sync database
   // -------------------------------------------------------------------------
 
-  /**
-   * We store mutations in the same IDB database managed by DatabaseManager
-   * but in a dedicated object store. Because DatabaseManager's `openDb` is
-   * private, we open our own handle on the same DB name, ensuring we
-   * co-exist without conflicts.
-   */
   private mutationDbPromise: Promise<IDBDatabase> | null = null;
 
   private openMutationDb(): Promise<IDBDatabase> {
     if (this.mutationDbPromise) return this.mutationDbPromise;
     this.mutationDbPromise = new Promise((resolve, reject) => {
-      // Use a separate DB name to avoid bumping DatabaseManager's version.
-      // The optional suffix lets tests create isolated stores.
       const dbName = this._dbSuffix
         ? `web3-student-lab-sync-${this._dbSuffix}`
         : 'web3-student-lab-sync';
-      const req = indexedDB.open(dbName, 1);
+      const req = indexedDB.open(dbName, SYNC_DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(MUTATIONS_STORE)) {
@@ -538,6 +607,9 @@ export class SyncManager {
           store.createIndex('path', 'path', { unique: false });
           store.createIndex('pending', 'pending', { unique: false });
           store.createIndex('lamport', 'lamport', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(YDOC_SNAPSHOTS_STORE)) {
+          db.createObjectStore(YDOC_SNAPSHOTS_STORE, { keyPath: 'id' });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -548,11 +620,12 @@ export class SyncManager {
 
   private async writeMutation(mutation: CodeMutation): Promise<void> {
     const db = await this.openMutationDb();
-    return new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(MUTATIONS_STORE, 'readwrite');
-      tx.objectStore(MUTATIONS_STORE).put(mutation);
+      const req = tx.objectStore(MUTATIONS_STORE).put(mutation);
+      req.onerror = () => reject(req.error ?? new Error('Failed to write mutation'));
+      tx.onabort = () => reject(tx.error ?? new Error('Mutation transaction aborted'));
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
     });
   }
 
@@ -562,7 +635,33 @@ export class SyncManager {
       const tx = db.transaction(MUTATIONS_STORE, 'readonly');
       const req = tx.objectStore(MUTATIONS_STORE).getAll();
       req.onsuccess = () => resolve((req.result as CodeMutation[]) ?? []);
-      req.onerror = () => reject(req.error);
+      req.onerror = () => reject(req.error ?? new Error('Failed to read mutations'));
+    });
+  }
+
+  private async writeYDocSnapshot(id: string, snapshot: Uint8Array): Promise<void> {
+    const db = await this.openMutationDb();
+    const record: YDocSnapshotRecord = {
+      id,
+      snapshot,
+      updatedAt: Date.now(),
+    };
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(YDOC_SNAPSHOTS_STORE, 'readwrite');
+      const req = tx.objectStore(YDOC_SNAPSHOTS_STORE).put(record);
+      req.onerror = () => reject(req.error ?? new Error(`Failed to persist Y.Doc ${id}`));
+      tx.onabort = () => reject(tx.error ?? new Error(`Y.Doc transaction aborted for ${id}`));
+      tx.oncomplete = () => resolve();
+    });
+  }
+
+  private async readYDocSnapshot(id: string): Promise<YDocSnapshotRecord | undefined> {
+    const db = await this.openMutationDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(YDOC_SNAPSHOTS_STORE, 'readonly');
+      const req = tx.objectStore(YDOC_SNAPSHOTS_STORE).get(id);
+      req.onsuccess = () => resolve(req.result as YDocSnapshotRecord | undefined);
+      req.onerror = () => reject(req.error ?? new Error(`Failed to read Y.Doc ${id}`));
     });
   }
 }
@@ -577,18 +676,13 @@ type ClockRelation = 'before' | 'after' | 'equal' | 'concurrent';
  * Compare two vector clocks.
  *
  * Returns:
- *   'before'    — a happened-before b: every component of a ≤ b, at least one strictly less
- *   'after'     — a happened-after  b: every component of a ≥ b, at least one strictly greater
- *   'equal'     — all components identical
- *   'concurrent'— neither dominates (genuine conflict)
- *
- * Memory aid: "a is AFTER b" means a's ticks are all at least as large as b's —
- * a has observed everything b has, and more.
+ *   'before'     - a happened-before b: every component of a <= b, at least one strictly less
+ *   'after'      - a happened-after  b: every component of a >= b, at least one strictly greater
+ *   'equal'      - all components identical
+ *   'concurrent' - neither dominates (genuine conflict)
  */
 export function compareVectorClocks(a: VectorClock, b: VectorClock): ClockRelation {
   const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)]));
-  // aGe: a[k] >= b[k] for all k  (a could be after b)
-  // bGe: b[k] >= a[k] for all k  (b could be after a)
   let aGe = true;
   let bGe = true;
 
@@ -600,8 +694,8 @@ export function compareVectorClocks(a: VectorClock, b: VectorClock): ClockRelati
   }
 
   if (aGe && bGe) return 'equal';
-  if (aGe) return 'after';   // a ≥ b everywhere, so a happened after b
-  if (bGe) return 'before';  // b ≥ a everywhere, so a happened before b
+  if (aGe) return 'after';
+  if (bGe) return 'before';
   return 'concurrent';
 }
 
@@ -621,9 +715,6 @@ let _singleton: SyncManager | null = null;
 
 export function getSyncManager(): SyncManager {
   if (!_singleton) {
-    const { DatabaseManager } = require('@/lib/storage/DatabaseManager') as {
-      DatabaseManager: new () => DatabaseManager;
-    };
     _singleton = new SyncManager(new DatabaseManager());
   }
   return _singleton;

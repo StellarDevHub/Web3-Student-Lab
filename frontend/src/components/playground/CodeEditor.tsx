@@ -3,26 +3,22 @@
 import type { CollaborationProvider } from '@/lib/collaboration/YjsProvider';
 import { registerSorobanCompletion } from '@/lib/editor/SorobanCompletion';
 import { registerSorobanHover } from '@/lib/editor/SorobanHover';
-import { 
-  extendRustLanguage, 
+import {
+  extendRustLanguage,
   registerSorobanDocumentFormattingEditProvider,
   initializeRustfmtWasm,
 } from '@/lib/editor/SorobanLanguage';
 import type { SorobanLinterInstance } from '@/lib/editor/SorobanLinter';
 import { createSorobanLinter } from '@/lib/editor/SorobanLinter';
-import { THEME_COLORS } from '@/lib/theme/themeColors';
 import { useThemeMode } from '@/hooks/useThemeMode';
 import type { OnMount } from '@monaco-editor/react';
 import { ChevronRight, FileText } from 'lucide-react';
 import type { editor } from 'monaco-editor';
 import dynamic from 'next/dynamic';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import '@/lib/editor/monaco-loader';
 
-const Editor = dynamic(
-  () => import('@/lib/editor/monaco-loader').then(() => import('@monaco-editor/react')),
-  {
-    ssr: false,
+const Editor = dynamic(() => import('@monaco-editor/react'), {
+  ssr: false,
   loading: () => (
     <div className="flex h-full w-full items-center justify-center bg-zinc-950 text-zinc-500">
       <div className="flex flex-col items-center gap-4">
@@ -107,7 +103,7 @@ function FallbackTextarea({
       </div>
       <textarea
         aria-label="Soroban contract code editor (fallback)"
-        className="h-full w resize-none border-0 bg-zinc-950 p-4 font-mono text-sm text-zinc-300 outline-none"
+        className="h-full w-full resize-none border-0 bg-zinc-950 p-4 font-mono text-sm text-zinc-300 outline-none"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         spellCheck={false}
@@ -121,6 +117,54 @@ function getPrefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+type MonacoGlobal = Parameters<OnMount>[1];
+
+function applyWeb3LabTheme(
+  monaco: MonacoGlobal,
+  theme: string,
+  colors: ReturnType<typeof useThemeMode>['colors'],
+) {
+  const baseTheme = theme === 'light' ? 'vs' : 'hc-black';
+  monaco.editor.defineTheme('web3-lab-premium', {
+    base: baseTheme,
+    inherit: true,
+    rules: [
+      { token: 'comment', foreground: '636e7b', fontStyle: 'italic' },
+      { token: 'keyword', foreground: 'ff7b72', fontStyle: 'bold' },
+      { token: 'string', foreground: 'a5d6ff' },
+      { token: 'type', foreground: '79c0ff' },
+      { token: 'function', foreground: 'd2a8ff' },
+      {
+        token: 'sorobanMacro',
+        foreground: colors.interactive.primary.replace('#', ''),
+        fontStyle: 'bold',
+      },
+      {
+        token: 'sorobanType',
+        foreground: colors.status.info.replace('#', ''),
+        fontStyle: 'bold',
+      },
+      {
+        token: 'sorobanModule',
+        foreground: colors.status.warning.replace('#', ''),
+      },
+      {
+        token: 'moduleSeparator',
+        foreground: colors.text.muted.replace('#', ''),
+      },
+    ],
+    colors: {
+      'editor.background': colors.background.primary,
+      'editor.lineHighlightBackground': theme === 'light' ? '#00000005' : '#ffffff05',
+      'editorCursor.foreground': colors.status.error,
+      'editor.selectionBackground': `${colors.status.error}22`,
+      'editorLineNumber.foreground': colors.text.muted,
+      'editorLineNumber.activeForeground': colors.text.secondary,
+    },
+  });
+  monaco.editor.setTheme('web3-lab-premium');
+}
+
 export const CodeEditor: React.FC<CodeEditorProps> = ({
   roomName,
   mobileMode = false,
@@ -132,58 +176,20 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const [editorInstance, setEditorInstance] = useState<editor.IStandaloneCodeEditor | null>(null);
   const [code, setCode] = useState(value ?? DEFAULT_CODE);
   const [monacoError, setMonacoError] = useState(false);
+
+  const monacoRef = useRef<MonacoGlobal | null>(null);
   const linterRef = useRef<SorobanLinterInstance | null>(null);
   const compileActionRef = useRef<{ dispose: () => void } | null>(null);
+  const formatActionRef = useRef<{ dispose: () => void } | null>(null);
+  const lastEmittedValueRef = useRef<string | undefined>(value);
   const prefersReducedMotion = useMemo(() => getPrefersReducedMotion(), []);
-  
+
   const { theme, colors } = useThemeMode();
 
   useEffect(() => {
-    if (!editorInstance) return;
-    const monaco = (window as any).monaco;
-    if (!monaco) return;
-    
-    const baseTheme = theme === 'light' ? 'vs' : 'hc-black';
-    monaco.editor.defineTheme('web3-lab-premium', {
-      base: baseTheme,
-      inherit: true,
-      rules: [
-        { token: 'comment', foreground: '636e7b', fontStyle: 'italic' },
-        { token: 'keyword', foreground: 'ff7b72', fontStyle: 'bold' },
-        { token: 'string', foreground: 'a5d6ff' },
-        { token: 'type', foreground: '79c0ff' },
-        { token: 'function', foreground: 'd2a8ff' },
-        {
-          token: 'sorobanMacro',
-          foreground: colors.interactive.primary.replace('#', ''),
-          fontStyle: 'bold',
-        },
-        {
-          token: 'sorobanType',
-          foreground: colors.status.info.replace('#', ''),
-          fontStyle: 'bold',
-        },
-        {
-          token: 'sorobanModule',
-          foreground: colors.status.warning.replace('#', ''),
-        },
-        {
-          token: 'moduleSeparator',
-          foreground: colors.text.muted.replace('#', ''),
-        },
-      ],
-      colors: {
-        'editor.background': colors.background.primary,
-        'editor.lineHighlightBackground': theme === 'light' ? '#00000005' : '#ffffff05',
-        'editorCursor.foreground': colors.status.error,
-        'editor.selectionBackground': `${colors.status.error}22`,
-        'editorLineNumber.foreground': colors.text.muted,
-        'editorLineNumber.activeForeground': colors.text.secondary,
-      },
-    });
-    monaco.editor.setTheme('web3-lab-premium');
+    if (!editorInstance || !monacoRef.current) return;
+    applyWeb3LabTheme(monacoRef.current, theme, colors);
   }, [editorInstance, theme, colors]);
-
 
   const collaboratorLabel = useMemo(() => {
     if (collaborationProvider) {
@@ -192,17 +198,22 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     return roomName ? 'Local Session' : 'Standalone';
   }, [collaborationProvider, roomName]);
 
-  const handleCodeChange = useCallback((value: string | undefined) => {
-    const next = value ?? '';
-    setCode(next);
-    onCodeChange?.(next);
-  }, [onCodeChange]);
+  const handleCodeChange = useCallback(
+    (nextValue: string | undefined) => {
+      const next = nextValue ?? '';
+      lastEmittedValueRef.current = next;
+      setCode(next);
+      onCodeChange?.(next);
+    },
+    [onCodeChange],
+  );
 
+  // Sync only genuine external prop updates; ignore echoes of local edits.
   useEffect(() => {
-    if (value !== undefined && value !== code) {
-      setCode(value);
-    }
-  }, [value, code]);
+    if (value === undefined || value === lastEmittedValueRef.current) return;
+    lastEmittedValueRef.current = value;
+    setCode(value);
+  }, [value]);
 
   const handleMonacoError = useCallback(() => {
     setMonacoError(true);
@@ -210,7 +221,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
 
   const handleEditorDidMount: OnMount = useCallback(
     async (mountedEditor, monaco) => {
+      monacoRef.current = monaco;
       setEditorInstance(mountedEditor);
+
+      await import('@/lib/editor/monaco-loader');
+
       compileActionRef.current?.dispose();
       compileActionRef.current = mountedEditor.addAction({
         id: 'web3-lab.compile-contract',
@@ -221,7 +236,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         },
       });
 
-      const formatActionRef = mountedEditor.addAction({
+      formatActionRef.current?.dispose();
+      formatActionRef.current = mountedEditor.addAction({
         id: 'web3-lab.format-document',
         label: 'Format Document',
         keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
@@ -236,66 +252,20 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       registerSorobanDocumentFormattingEditProvider(monaco);
 
       await initializeRustfmtWasm();
-
-      const baseTheme = theme === 'light' ? 'vs' : 'hc-black';
-      monaco.editor.defineTheme('web3-lab-premium', {
-        base: baseTheme,
-        inherit: true,
-        rules: [
-          { token: 'comment', foreground: '636e7b', fontStyle: 'italic' },
-          { token: 'keyword', foreground: 'ff7b72', fontStyle: 'bold' },
-          { token: 'string', foreground: 'a5d6ff' },
-          { token: 'type', foreground: '79c0ff' },
-          { token: 'function', foreground: 'd2a8ff' },
-          {
-            token: 'sorobanMacro',
-            foreground: colors.interactive.primary.replace('#', ''),
-            fontStyle: 'bold',
-          },
-          {
-            token: 'sorobanType',
-            foreground: colors.status.info.replace('#', ''),
-            fontStyle: 'bold',
-          },
-          {
-            token: 'sorobanModule',
-            foreground: colors.status.warning.replace('#', ''),
-          },
-          {
-            token: 'moduleSeparator',
-            foreground: colors.text.muted.replace('#', ''),
-          },
-        ],
-        colors: {
-          'editor.background': colors.background.primary,
-          'editor.lineHighlightBackground': theme === 'light' ? '#00000005' : '#ffffff05',
-          'editorCursor.foreground': colors.status.error,
-          'editor.selectionBackground': `${colors.status.error}22`,
-          'editorLineNumber.foreground': colors.text.muted,
-          'editorLineNumber.activeForeground': colors.text.secondary,
-        },
-      });
-      monaco.editor.setTheme('web3-lab-premium');
-
+      applyWeb3LabTheme(monaco, theme, colors);
 
       const model = mountedEditor.getModel();
       if (model) {
         model.updateOptions({ tabSize: settings.tabSize, insertSpaces: true });
-        if (linterRef.current) {
-          linterRef.current.dispose();
-        }
+        linterRef.current?.dispose();
         linterRef.current = createSorobanLinter({
           model,
           monacoApi: monaco,
           debounceMs: 300,
         });
       }
-
-      return () => {
-        formatActionRef.dispose();
-      };
     },
-    [settings.tabSize, theme, colors]
+    [settings.tabSize, theme, colors],
   );
 
   useEffect(() => {
@@ -313,20 +283,15 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
 
   useEffect(() => {
     return () => {
-      if (linterRef.current) {
-        linterRef.current.dispose();
-        linterRef.current = null;
-      }
+      linterRef.current?.dispose();
+      linterRef.current = null;
       compileActionRef.current?.dispose();
       compileActionRef.current = null;
+      formatActionRef.current?.dispose();
+      formatActionRef.current = null;
+      monacoRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    if (value !== undefined && value !== code) {
-      setCode(value);
-    }
-  }, [value, code]);
 
   if (monacoError) {
     return (

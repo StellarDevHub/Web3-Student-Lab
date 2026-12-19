@@ -222,3 +222,89 @@ pub async fn serve_grpc_mtls(cfg: Config, state: SharedState) -> Result<()> {
         .await
         .context("gRPC server exited with error")
 }
+
+// In IndexerGrpcService::get_events:
+// Replace FROM indexed_events (topic, value / topic::text, value::text)
+// with FROM events (topics, data) across both SQLite and PostgreSQL backends.
+
+#[derive(Debug, Clone)]
+struct EventRow {
+    id: i64,
+    contract_id: String,
+    topics: String,
+    data: String,
+    ledger: i64,
+    tx_hash: String,
+}
+
+async fn query_events_sqlite(
+    pool: &sqlx::SqlitePool,
+    contract_id: Option<&str>,
+    topic_filter: Option<&str>,
+    from_ledger: Option<i64>,
+    after_id: Option<i64>,
+    limit: i64,
+) -> Result<Vec<EventRow>, sqlx::Error> {
+    sqlx::query_as!(
+        EventRow,
+        r#"
+        SELECT
+            id AS "id!: i64",
+            contract_id AS "contract_id!",
+            topics AS "topics!",
+            data AS "data!",
+            ledger AS "ledger!: i64",
+            tx_hash AS "tx_hash!"
+        FROM events
+        WHERE (?1 IS NULL OR contract_id = ?1)
+          AND (?2 IS NULL OR topics LIKE '%' || ?2 || '%')
+          AND (?3 IS NULL OR ledger >= ?3)
+          AND (?4 IS NULL OR id > ?4)
+        ORDER BY id ASC
+        LIMIT ?5
+        "#,
+        contract_id,
+        topic_filter,
+        from_ledger,
+        after_id,
+        limit,
+    )
+    .fetch_all(pool)
+    .await
+}
+
+async fn query_events_postgres(
+    pool: &sqlx::PgPool,
+    contract_id: Option<&str>,
+    topic_filter: Option<&str>,
+    from_ledger: Option<i64>,
+    after_id: Option<i64>,
+    limit: i64,
+) -> Result<Vec<EventRow>, sqlx::Error> {
+    sqlx::query_as!(
+        EventRow,
+        r#"
+        SELECT
+            id,
+            contract_id,
+            topics,
+            data,
+            ledger,
+            tx_hash
+        FROM events
+        WHERE ($1::text IS NULL OR contract_id = $1)
+          AND ($2::text IS NULL OR topics ILIKE '%' || $2 || '%')
+          AND ($3::bigint IS NULL OR ledger >= $3)
+          AND ($4::bigint IS NULL OR id > $4)
+        ORDER BY id ASC
+        LIMIT $5
+        "#,
+        contract_id,
+        topic_filter,
+        from_ledger,
+        after_id,
+        limit,
+    )
+    .fetch_all(pool)
+    .await
+}
