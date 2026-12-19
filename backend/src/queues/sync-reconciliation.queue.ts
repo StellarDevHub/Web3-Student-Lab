@@ -1,6 +1,7 @@
 import { Queue, Worker, type Job } from 'bullmq';
 import { redisConfig } from '../config/redis.config.js';
 import { getRedisClient } from '../utils/redis.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 
 /**
  * Offline sync reconciliation queue (#1141).
@@ -102,6 +103,9 @@ export const syncReconciliationWorker = new Worker<SyncReconciliationJob>(
 );
 
 export async function closeSyncReconciliation() {
-  await syncReconciliationQueue.close();
   await syncReconciliationWorker.close();
+  await syncReconciliationQueue.close();
 }
+
+shutdownCoordinator.registerWorker(() => syncReconciliationWorker.close());
+shutdownCoordinator.registerQueue(() => syncReconciliationQueue.close());

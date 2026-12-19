@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { Redis } from 'ioredis';
+import { closeRedisClient, shutdownCoordinator } from './shutdown.js';
 
 // dotenv.config(); // Skip in Docker Compose - use environment variables instead
 
@@ -86,5 +87,13 @@ export const subClient: any = createRedisClient();
 export function getRedisClient() {
   return redisConnection;
 }
+
+shutdownCoordinator.registerClient(async () => {
+  await Promise.all(
+    [...new Set([redisConnection, pubClient, subClient])].map(async (client) => {
+      await closeRedisClient(client);
+    })
+  );
+});
 
 export default redisConnection;

@@ -16,6 +16,7 @@ import routes from './routes/index.js';
 import { runStartupMigrations } from './db/startupMigrations.js';
 import { startAuditChainJobs } from './jobs/anchorMerkleRootJob.js';
 import logger from './utils/logger.js';
+import { shutdownCoordinator } from './utils/shutdown.js';
 import { getSentryErrorHandler, getSentryRequestHandler, initializeSentry } from './utils/sentry.js';
 
 dotenv.config();
@@ -111,15 +112,18 @@ app.use('/metrics', prometheusBasicRouter);
 app.use(getSentryErrorHandler());
 
 if (process.env.NODE_ENV !== 'test') {
+  shutdownCoordinator.listen();
+
   runStartupMigrations()
     .then(() => {
-      app.listen(port, () => {
+      if (shutdownCoordinator.isShuttingDown) {
+        return;
+      }
+
+      const server = app.listen(port, () => {
         console.log(`Server is running on port ${port}`);
       });
-      // Routine audit hash-chain verification + Stellar Merkle-root anchoring
-      if (process.env.AUDIT_CHAIN_JOBS_ENABLED === 'true') {
-        startAuditChainJobs();
-      }
+      shutdownCoordinator.setServer(server);
     })
     .catch((error) => {
       logger.error('refusing to serve traffic until migrations succeed', error);

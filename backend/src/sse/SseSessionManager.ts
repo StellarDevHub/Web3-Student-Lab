@@ -1,4 +1,5 @@
 import { Response } from 'express';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 
 interface SseClient {
   id: string;
@@ -45,6 +46,17 @@ export class SseSessionManager {
     clients.delete(clientId);
 
     if (clients.size === 0) {
+      this.sessions.delete(sessionId);
+    }
+  }
+
+  closeAll(): void {
+    for (const [sessionId, clients] of this.sessions) {
+      for (const [clientId, client] of clients) {
+        clearInterval(client.heartbeat);
+        client.res.end();
+        clients.delete(clientId);
+      }
       this.sessions.delete(sessionId);
     }
   }
@@ -98,3 +110,5 @@ export class SseSessionManager {
 }
 
 export const sseSessionManager = new SseSessionManager();
+
+shutdownCoordinator.registerDrainer(() => sseSessionManager.closeAll());

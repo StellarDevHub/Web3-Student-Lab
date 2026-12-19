@@ -5,6 +5,7 @@ import { createStorageProvider } from './provider.js';
 import { STORAGE_GC_QUEUE_NAME, STORAGE_PIN_QUEUE_NAME, storageGcQueue } from './queue.js';
 import { enqueueToDLQ } from '../dlq.service.js';
 import workerRegistry from '../../metrics/WorkerRegistry.js';
+import { shutdownCoordinator } from '../../utils/shutdown.js';
 import type {
     StorageAssetRecord,
     StorageGcJobData,
@@ -260,6 +261,8 @@ export const stopStorageWorkers = async (): Promise<void> => {
     workerRegistry.markStopped('storage-gc');
   }
 };
+
+shutdownCoordinator.registerWorker(stopStorageWorkers);
 
 export const scheduleStorageGc = async (): Promise<void> => {
   if (process.env.NODE_ENV === 'test') {

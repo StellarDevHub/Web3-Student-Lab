@@ -1,5 +1,6 @@
 import { REDIS_MODE, redisClusterConfig, redisConfig } from '../config/redis.config.js';
 import { Redis, Cluster } from 'ioredis';
+import { closeRedisClient, shutdownCoordinator } from '../utils/shutdown.js';
 
 /**
  * Cluster-aware certificate verification keys (#1142).
@@ -97,8 +98,10 @@ export class VerificationRedisClient {
   }
 
   async close(): Promise<void> {
-    await this.client.quit();
+    await closeRedisClient(this.client);
   }
 }
 
 export const verificationRedisClient = new VerificationRedisClient();
+
+shutdownCoordinator.registerClient(() => verificationRedisClient.close());

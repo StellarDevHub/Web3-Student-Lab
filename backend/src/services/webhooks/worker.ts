@@ -11,6 +11,8 @@ import {
 } from './signature.js';
 import type { WebhookDeliveryJobData } from './types.js';
 import { recordDeliveryState } from './dispatcher.js';
+import workerRegistry from '../../metrics/WorkerRegistry.js';
+import { shutdownCoordinator } from '../../utils/shutdown.js';
 
 const requestTimeoutMs = Number(process.env.WEBHOOK_REQUEST_TIMEOUT_MS || '5000');
 
@@ -163,3 +165,5 @@ export const deliverWebhook = async (
   });
   throw new Error(errorMessage);
 };
+
+shutdownCoordinator.registerWorker(stopWebhookWorker);

@@ -17,6 +17,7 @@ module.exports = {
     '/node_modules/(?!.*(sanitize-html|dom|entities|htmlparser2|marked|uuid|@sentry|unified|bail|devlop|extend|is-plain-obj|trough|vfile|vfile-message|unist-util-|remark-|rehype-|mdast-util-))',
   ],
   testMatch: ['**/tests/**/*.test.ts'],
+  setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
   testPathIgnorePatterns: [
     'tests/audit-system.test.ts',
     'tests/curriculum.unit.test.ts',
