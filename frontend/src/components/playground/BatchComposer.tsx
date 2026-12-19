@@ -17,7 +17,6 @@ import {
 import {
   buildTransactionXdr,
   NETWORKS,
-  type OperationSpec,
   type TransactionSpec,
 } from '@/lib/xdr-inspector';
 import { getPublicEnv } from '@/lib/env';
@@ -168,6 +167,12 @@ export default function BatchComposer({
       }
     }
 
+    if (!source || !sequenceNumber) {
+      setStatus('error');
+      setMessage('Connect a wallet and load its sequence before building a transaction.');
+      return;
+    }
+
     const spec: TransactionSpec = {
       sourceAccount: source,
       sequence: sequenceNumber ?? '0',
@@ -176,7 +181,7 @@ export default function BatchComposer({
       memo: { type: 'none' },
       timeoutSeconds: 180,
       operations: operations.map((op) => {
-        const { label: _label, ...rest } = op;
+        const { id: _id, label: _label, ...rest } = op;
         return rest;
       }),
     };

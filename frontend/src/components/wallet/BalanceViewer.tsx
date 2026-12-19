@@ -53,7 +53,7 @@ export function BalanceViewer() {
         const nextBalances = account.balances.map((balance) => {
           const isNative = balance.asset_type === 'native';
           const code = isNative ? 'XLM' : 'asset_code' in balance ? balance.asset_code : 'LP';
-          const issuer = isNative || !('asset_issuer' in balance) ? null : balance.asset_issuer;
+          const issuer = isNative ? null : 'asset_issuer' in balance ? balance.asset_issuer : null;
           return {
             key: isNative ? 'native' : `${code}:${issuer}`,
             code,

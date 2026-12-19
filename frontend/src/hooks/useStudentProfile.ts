@@ -79,17 +79,19 @@ export function useUpdateStudentProfile(): UseMutationResult<
       return { previous };
     },
     onError: (_error, variables, context) => {
-      if (context?.previous) {
+      if (variables && context?.previous) {
         queryClient.setQueryData(
           queryKeys.studentProfile.detail(variables.studentId),
           context.previous,
         );
       }
     },
-    onSettled: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.studentProfile.detail(variables.studentId),
-      });
+    onSettled: (_data, _error, variables) => {
+      if (variables) {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.studentProfile.detail(variables.studentId),
+        });
+      }
     },
   });
 }

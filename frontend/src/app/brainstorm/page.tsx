@@ -1,12 +1,19 @@
 'use client';
 
-import { CollaborativeCanvas } from '@/components/CollaborativeCanvas';
+import dynamic from 'next/dynamic';
 import { EncryptedRoomChat } from '@/components/collaboration/EncryptedRoomChat';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState, Suspense } from 'react';
 import { getApiEndpoint } from '@/lib/env';
 import { BrainstormSkeleton } from '@/components/ui/skeletons/PageSkeletons';
+import { getStoredSessionToken } from '@/lib/credentialStorage';
+
+// ReactFlow + html2canvas + jsPDF are only needed once a session is open.
+const CollaborativeCanvas = dynamic(
+  () => import('@/components/CollaborativeCanvas').then((mod) => mod.CollaborativeCanvas),
+  { ssr: false, loading: () => <div className="h-[480px] w-full animate-pulse rounded-2xl bg-zinc-900/40" aria-busy="true" />, },
+);
 
 function BrainstormContent() {
   const searchParams = useSearchParams();
@@ -41,7 +48,11 @@ function BrainstormContent() {
 
     const syncCanvas = async () => {
       setIsLoading(true);
-      const token = localStorage.getItem('token');
+      const token = await getStoredSessionToken();
+      if (!token) {
+        setIsLoading(false);
+        return;
+      }
 
       try {
         const response = await fetch(getApiEndpoint(`/canvas/room/${roomId}`), {
@@ -60,7 +71,7 @@ function BrainstormContent() {
         }
 
         if (response.status === 404) {
-          const createResponse = await fetch(`${apiUrl}/canvas`, {
+          const createResponse = await fetch(getApiEndpoint('/canvas'), {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${token}`,
@@ -96,7 +107,11 @@ function BrainstormContent() {
 
   const handleDownloadJSON = async () => {
     setIsLoading(true);
-    const token = localStorage.getItem('token');
+    const token = await getStoredSessionToken();
+    if (!token) {
+      setIsLoading(false);
+      return;
+    }
 
     try {
       const response = await fetch(getApiEndpoint(`/canvas/room/${roomId}`), {

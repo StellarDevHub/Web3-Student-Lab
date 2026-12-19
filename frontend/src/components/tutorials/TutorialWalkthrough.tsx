@@ -1,15 +1,10 @@
 'use client';
 
 import React, { useCallback } from 'react';
-let JoyrideModule: any;
-try {
-  JoyrideModule = require('react-joyride');
-} catch (e) {}
-const Joyride = (JoyrideModule?.default || JoyrideModule) as any;
-type CallBackProps = any;
-type Step = any;
-const { STATUS = {}, EVENTS = {}, ACTIONS = {} } = JoyrideModule || {};
+import { Joyride, STATUS, EVENTS, ACTIONS, type EventData, type Step } from 'react-joyride';
 import { getTutorialStyles, type TutorialId } from './tutorialConfig';
+
+type CallBackProps = EventData;
 
 export interface TutorialWalkthroughProps {
   tutorialId: TutorialId;
@@ -48,7 +43,7 @@ export function TutorialWalkthrough({
     (data: CallBackProps) => {
       const { action, index, status, type } = data;
 
-      if ([STATUS.FINISHED, STATUS.SKIPPED].includes(status)) {
+      if (([STATUS.FINISHED, STATUS.SKIPPED] as string[]).includes(status)) {
         if (status === STATUS.FINISHED) {
           onFinish();
         } else {
@@ -58,8 +53,7 @@ export function TutorialWalkthrough({
       }
 
       if (
-        [EVENTS.STEP_AFTER, EVENTS.TARGET_NOT_FOUND].includes(type) ||
-        status === STATUS.ERROR
+        ([EVENTS.STEP_AFTER, EVENTS.TARGET_NOT_FOUND, EVENTS.ERROR] as string[]).includes(type)
       ) {
         const nextIndex = index + (action === ACTIONS.PREV ? -1 : 1);
         if (nextIndex >= 0 && nextIndex < steps.length) {
@@ -81,13 +75,20 @@ export function TutorialWalkthrough({
       run={run}
       stepIndex={stepIndex}
       continuous={continuous}
-      showProgress={showProgress}
-      showSkipButton={showSkipButton}
-      callback={handleCallback}
+      options={{
+        primaryColor: '#dc2626',
+        backgroundColor: '#09090b',
+        textColor: '#ffffff',
+        arrowColor: '#09090b',
+        overlayColor: 'rgba(0, 0, 0, 0.75)',
+        zIndex: 1000,
+        showProgress,
+        buttons: showSkipButton ? ['back', 'primary', 'skip'] : ['back', 'primary'],
+        overlayClickAction: false,
+      }}
+      onEvent={handleCallback}
       locale={locale}
       styles={styles}
-      disableOverlayClose={true}
-      hideCloseButton={false}
       data-testid="tutorial-walkthrough"
     />
   );

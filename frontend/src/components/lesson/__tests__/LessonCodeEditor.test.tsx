@@ -39,7 +39,7 @@ vi.mock('@/lib/editor/SorobanCompletion', () => ({
 import { LessonCodeEditor } from '../LessonCodeEditor';
 
 describe('LessonCodeEditor', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); });
   afterEach(() => cleanup());
 
   it('renders the editor with the Rust language and starter code', () => {

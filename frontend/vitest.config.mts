@@ -5,13 +5,13 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   css: {
-    modules: { classNameStrategy: "non-scoped" },
+    modules: { generateScopedName: "[name]__[local]" },
     postcss: { plugins: [] },
   },
   test: {
     environment: "jsdom",
     globals: true,
-    setupFiles: ["./src/test/setup.ts"],
+    setupFiles: ["./src/test/setup.ts", "./vitest.setup.ts"],
     css: false,
     exclude: ["e2e/**", "node_modules/**"],
   },

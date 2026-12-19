@@ -28,6 +28,16 @@ jest.mock('../src/cache/CacheMiddleware.js', () => ({
   cacheMiddleware: () => (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 
+jest.mock('../src/lib/cache/multiTierCache.js', () => ({
+  __esModule: true,
+  multiTierCache: {
+    getOrLoad: (_key: string, loader: () => Promise<unknown>) => loader(),
+  },
+  default: {
+    getOrLoad: (_key: string, loader: () => Promise<unknown>) => loader(),
+  },
+}));
+
 jest.mock('../src/cache/CacheInvalidation.js', () => ({
   __esModule: true,
   invalidateAllCourses: jest.fn().mockResolvedValue(undefined),
@@ -56,7 +66,7 @@ async function buildApp() {
   const app = express();
   app.use(express.json());
   app.use('/api/courses', coursesRouter);
-  return app;
+  return app.listen(0);
 }
 
 describe('GET /api/courses — explicit demo/live data source (#911)', () => {

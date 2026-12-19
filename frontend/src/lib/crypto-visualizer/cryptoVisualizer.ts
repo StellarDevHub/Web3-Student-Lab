@@ -245,12 +245,12 @@ export async function visualizeHMAC(key: string, message: string): Promise<Visua
     description: 'The secret key is imported into the HMAC-SHA256 algorithm',
     details: [
       { label: 'Secret Key', value: key },
-      { label: 'Key (Hex)', value: toHex(keyBytes) },
+      { label: 'Key (Hex)', value: toHex(keyBytes.buffer as ArrayBuffer) },
       { label: 'Key Length', value: `${keyBytes.byteLength} bytes` },
     ],
   });
 
-  const signature = await subtle.sign('HMAC', hmacKey, textEncoder.encode(message));
+  const signature = await subtle.sign('HMAC', hmacKey, textEncoder.encode(message).buffer as ArrayBuffer);
   const sigHex = toHex(signature);
 
   steps.push({
@@ -264,7 +264,7 @@ export async function visualizeHMAC(key: string, message: string): Promise<Visua
     ],
   });
 
-  const valid = await subtle.verify('HMAC', hmacKey, signature, textEncoder.encode(message));
+  const valid = await subtle.verify('HMAC', hmacKey, signature, textEncoder.encode(message).buffer as ArrayBuffer);
 
   steps.push({
     label: 'Step 3: Verify HMAC',
@@ -336,3 +336,4 @@ export async function visualizeECDSASign(message: string): Promise<VisualizerRes
 
   return { output: sigHex, steps };
 }
+import { toArrayBuffer } from '../arrayBuffer';

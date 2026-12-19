@@ -1,10 +1,10 @@
 'use client';
 
 import { ANIMATION_TOKENS, ANIMATION_VARIANTS } from '@/lib/animations/animationTokens';
-import { motion } from 'framer-motion';
-import React, { ButtonHTMLAttributes } from 'react';
+import { motion, type HTMLMotionProps } from 'framer-motion';
+import React from 'react';
 
-interface AnimatedButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface AnimatedButtonProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
   children: React.ReactNode;
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';

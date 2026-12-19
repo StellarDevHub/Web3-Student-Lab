@@ -1,7 +1,8 @@
 'use client';
 
 import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
-import { Joyride, CallBackProps, STATUS, Step, ACTIONS, EVENTS } from 'react-joyride';
+import dynamic from 'next/dynamic';
+import type { EventData, Step } from 'react-joyride';
 import { useWallet } from './WalletContext';
 import { api } from '@/lib/api';
 
@@ -24,24 +25,31 @@ interface Web3OnboardingContextType {
 
 const Web3OnboardingContext = createContext<Web3OnboardingContextType | null>(null);
 
+// react-joyride (+ floating-ui) is only fetched once a tour actually runs
+// (FE-076); it used to ship in every route's first-load JS via the root layout.
+const Joyride = dynamic(() => import('react-joyride').then((m) => m.Joyride), { ssr: false });
+
+// Values of react-joyride's STATUS / EVENTS / ACTIONS constants, inlined so the
+// library is not needed until the tour renders.
+const STATUS = { FINISHED: 'finished', SKIPPED: 'skipped' } as const;
+const EVENTS = { STEP_AFTER: 'step:after', TARGET_NOT_FOUND: 'error:target_not_found' } as const;
+const ACTIONS = { NEXT: 'next', PREV: 'prev' } as const;
+
 const ONBOARDING_STEPS: Step[] = [
   {
     target: 'body',
     content: 'Welcome to Web3 Student Lab! Let us get you set up with your first smart contract.',
     placement: 'center',
-    disableBeacon: true,
   },
   {
     target: '.wallet-connect-btn',
     content: 'First, you need a Web3 wallet. Click here to connect or create one.',
     placement: 'bottom',
-    disableBeacon: true,
   },
   {
     target: '.faucet-btn',
     content: 'Now that you have a wallet, let us get some testnet tokens to pay for transactions.',
     placement: 'bottom',
-    disableBeacon: true,
   },
   {
     target: '.deploy-contract-btn',
@@ -89,7 +97,7 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
           currentStepIndex: data.currentStepIndex || 0,
         }));
       } catch (error) {
-        console.warn('Failed to fetch onboarding state, using defaults', error);
+        console.debug('Onboarding state using defaults:', error);
       }
     };
     fetchOnboardingState();
@@ -99,7 +107,7 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
     try {
       await api.put('/user/onboarding', newState);
     } catch (error) {
-      console.error('Failed to save onboarding state', error);
+      console.debug('Failed to save onboarding state:', error);
     }
   };
 
@@ -147,7 +155,7 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
     await saveStateToBackend(resetState);
   };
 
-  const handleJoyrideCallback = async (data: CallBackProps) => {
+  const handleJoyrideCallback = async (data: EventData) => {
     const { action, index, status, type } = data;
 
     if (([STATUS.FINISHED, STATUS.SKIPPED] as string[]).includes(status)) {
@@ -169,7 +177,6 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
         if (index === 3 && !state.hasDeployedContract) {
           return; // Wait for contract deploy
         }
-
         const nextIndex = index + (action === ACTIONS.PREV ? -1 : 1);
         setStepIndex(nextIndex);
         await saveStateToBackend({ currentStepIndex: nextIndex });
@@ -192,28 +199,25 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
         nextStep,
       }}
     >
+      {run && (
       <Joyride
         steps={steps}
         run={run && isPageVisible}
         stepIndex={stepIndex}
         continuous={true}
-        showProgress={true}
-        showSkipButton={true}
-        callback={handleJoyrideCallback}
-        styles={{
-          options: {
-            primaryColor: '#7c3aed',
-            backgroundColor: '#1f2937',
-            textColor: '#fff',
-            arrowColor: '#1f2937',
-          },
-          tooltipContainer: {
-            textAlign: 'left',
-          },
+        options={{
+          showProgress: true,
+          buttons: ['back', 'primary', 'skip'],
+          overlayClickAction: false,
+          primaryColor: '#7c3aed',
+          backgroundColor: '#1f2937',
+          textColor: '#fff',
+          arrowColor: '#1f2937',
         }}
-        disableOverlayClose={true}
-        hideCloseButton={false}
+        onEvent={handleJoyrideCallback}
+        styles={{ tooltip: { textAlign: 'left' } }}
       />
+      )}
       {children}
     </Web3OnboardingContext.Provider>
   );

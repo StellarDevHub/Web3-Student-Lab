@@ -7,16 +7,16 @@ vi.mock('react-joyride', () => {
     if (!props.run) return null;
     return (
       <div data-testid="tutorial-walkthrough">
-        <button onClick={() => props.callback?.({ status: 'finished', action: 'next', index: props.steps?.length - 1, type: 'step:after' })}>
+        <button onClick={() => props.onEvent?.({ status: 'finished', action: 'next', index: props.steps?.length - 1, type: 'step:after' })}>
           Finish
         </button>
-        <button onClick={() => props.callback?.({ status: 'skipped', action: 'skip', index: 0, type: 'skip' })}>
+        <button onClick={() => props.onEvent?.({ status: 'skipped', action: 'skip', index: 0, type: 'skip' })}>
           Skip
         </button>
-        <button onClick={() => props.callback?.({ status: 'running', action: 'next', index: 0, type: 'step:after' })}>
+        <button onClick={() => props.onEvent?.({ status: 'running', action: 'next', index: 0, type: 'step:after' })}>
           Next
         </button>
-        <button onClick={() => props.callback?.({ status: 'running', action: 'prev', index: 1, type: 'step:after' })}>
+        <button onClick={() => props.onEvent?.({ status: 'running', action: 'prev', index: 1, type: 'step:after' })}>
           Prev
         </button>
       </div>

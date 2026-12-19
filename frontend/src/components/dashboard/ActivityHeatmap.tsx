@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ActivityEntry, activityAPI } from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface ActivityHeatmapProps {
   initialActivities?: ActivityEntry[];
@@ -13,6 +14,7 @@ export default function ActivityHeatmap({
   initialActivities = [],
   initialClassAverage = [],
 }: ActivityHeatmapProps) {
+  const { user } = useAuth();
   const [activities, setActivities] = useState<ActivityEntry[]>(initialActivities);
   const [classAverage, setClassAverage] = useState<ActivityEntry[]>(initialClassAverage);
   const [isLoading, setIsLoading] = useState(initialActivities.length === 0);
@@ -21,17 +23,21 @@ export default function ActivityHeatmap({
 
   useEffect(() => {
     async function loadActivity() {
+      if (!user?.id) {
+        setIsLoading(false);
+        return;
+      }
       try {
-        const data = await activityAPI.getStudentActivity();
+        const data = await activityAPI.getStudentActivity(user.id);
 
         // If no real data, generate mock data for demo premium feel
-        if (data.activities.length === 0) {
+        if (data.length === 0) {
           const mockData = generateMockActivity(365);
           setActivities(mockData.activities);
           setClassAverage(mockData.classAverage);
         } else {
-          setActivities(data.activities);
-          setClassAverage(data.classAverage);
+          setActivities(data);
+          setClassAverage(initialClassAverage);
         }
       } catch (error) {
         console.error('Failed to load activity:', error);
@@ -47,7 +53,7 @@ export default function ActivityHeatmap({
     if (initialActivities.length === 0) {
       loadActivity();
     }
-  }, [initialActivities]);
+  }, [initialActivities, initialClassAverage, user?.id]);
 
   // Generate 365 days of dates
   const gridData = useMemo(() => {

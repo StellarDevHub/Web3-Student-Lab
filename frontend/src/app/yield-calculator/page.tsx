@@ -2,34 +2,14 @@
 
 import React, { useState, useMemo } from 'react';
 
-import { LivePoolYield } from '@/components/yield-calculator/LivePoolYield';
-import { TwapBacktestCanvas } from '@/components/analytics/TwapBacktestCanvas';
+import type { ChartOptions } from 'chart.js';
 import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler,
-  type ChartOptions,
-} from 'chart.js';
-import { Line } from 'react-chartjs-2';
+  LazyLivePoolYield as LivePoolYield,
+  LazyTwapBacktestCanvas as TwapBacktestCanvas,
+  LazyYieldProjectionChart,
+} from '@/components/charts/LazyCharts';
 import { HelpCircle, RefreshCw, Calculator, TrendingUp, DollarSign, Percent, Clock } from 'lucide-react';
 
-// Register ChartJS modules
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler
-);
 
 type FrequencyKey = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'semi-annually' | 'annually';
 
@@ -152,7 +132,7 @@ export default function YieldCalculatorPage() {
         callbacks: {
           label: (context) => {
             const val = context.parsed.y;
-            return ` ${context.dataset.label}: $${val.toLocaleString(undefined, {
+            return ` ${context.dataset.label}: $${(val ?? 0).toLocaleString(undefined, {
               minimumFractionDigits: 2,
               maximumFractionDigits: 2,
             })}`;
@@ -347,7 +327,7 @@ export default function YieldCalculatorPage() {
               <TrendingUp className="text-red-500" /> Yield Projection Over Time
             </h2>
             <div className="relative h-[300px] w-full flex-grow md:h-[400px]">
-              <Line data={chartData} options={chartOptions} />
+              <LazyYieldProjectionChart data={chartData} options={chartOptions} />
             </div>
           </div>
         </div>

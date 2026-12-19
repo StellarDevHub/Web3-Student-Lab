@@ -2,6 +2,18 @@
 
 import { useState, useEffect, useRef } from 'react';
 
+type LegacyFullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  msFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+  msExitFullscreen?: () => Promise<void> | void;
+};
+
+type LegacyFullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+  msRequestFullscreen?: () => Promise<void> | void;
+};
+
 export default function VideoPlayerPage() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -53,24 +65,27 @@ export default function VideoPlayerPage() {
 
   // Handle fullscreen
   const toggleFullscreen = () => {
-    if (!document.fullscreenElement && !document.webkitFullscreenElement && !document.msFullscreenElement) {
+    const fullscreenDocument = document as LegacyFullscreenDocument;
+    if (!fullscreenDocument.fullscreenElement && !fullscreenDocument.webkitFullscreenElement && !fullscreenDocument.msFullscreenElement) {
       if (videoRef.current?.parentElement) {
-        if (videoRef.current.parentElement.requestFullscreen) {
-          videoRef.current.parentElement.requestFullscreen();
-        } else if (videoRef.current.parentElement.webkitRequestFullscreen) {
-          videoRef.current.parentElement.webkitRequestFullscreen();
-        } else if (videoRef.current.parentElement.msRequestFullscreen) {
-          videoRef.current.parentElement.msRequestFullscreen();
+        const element = videoRef.current.parentElement as LegacyFullscreenElement;
+        if (element.requestFullscreen) {
+          void element.requestFullscreen();
+        } else if (element.webkitRequestFullscreen) {
+          void element.webkitRequestFullscreen();
+        } else if (element.msRequestFullscreen) {
+          void element.msRequestFullscreen();
         }
       }
       setIsFullscreen(true);
     } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen();
-      } else if (document.webkitExitFullscreen) {
-        document.webkitExitFullscreen();
-      } else if (document.msExitFullscreen) {
-        document.msExitFullscreen();
+      const fullscreenDocument = document as LegacyFullscreenDocument;
+      if (fullscreenDocument.exitFullscreen) {
+        void fullscreenDocument.exitFullscreen();
+      } else if (fullscreenDocument.webkitExitFullscreen) {
+        void fullscreenDocument.webkitExitFullscreen();
+      } else if (fullscreenDocument.msExitFullscreen) {
+        void fullscreenDocument.msExitFullscreen();
       }
       setIsFullscreen(false);
     }
@@ -118,7 +133,8 @@ export default function VideoPlayerPage() {
   // Handle fullscreen change
   useEffect(() => {
     const handleFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement || !!document.webkitFullscreenElement || !!document.msFullscreenElement);
+      const fullscreenDocument = document as LegacyFullscreenDocument;
+      setIsFullscreen(!!fullscreenDocument.fullscreenElement || !!fullscreenDocument.webkitFullscreenElement || !!fullscreenDocument.msFullscreenElement);
     };
 
     document.addEventListener('fullscreenchange', handleFullscreenChange);

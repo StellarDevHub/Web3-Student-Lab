@@ -44,10 +44,7 @@ export function useCourses(params: CoursesParams = {}): UseQueryResult<CoursesRe
   return useQuery<CoursesResponse>({ // eslint-disable-line @tanstack/query/eslint-plugin/exhaustive-deps
     queryKey: queryKeys.courses.list(params),
     queryFn: () => fetchCourses(params),
-    placeholderData: (cache) => {
-      const existing = cache.getQueriesData<CoursesResponse>(queryKeys.courses.list());
-      return existing;
-    },
+    placeholderData: (previousData) => previousData,
   });
 }
 

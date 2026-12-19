@@ -198,6 +198,9 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
       activeTransportRef.current = null;
       setTransport(null);
       setTransportType(null);
+      setAddress(null);
+      setPublicKey(null);
+      setAccounts([]);
       setConnectionStatus('disconnected');
       setDevicePrompt(null);
       if (!manualDisconnectRef.current && preferredTransportRef.current) {

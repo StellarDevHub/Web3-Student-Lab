@@ -1,15 +1,23 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import IdeaGeneratorPanel from '@/components/idea-generator/IdeaGeneratorPanel';
-import { CollaborativeCanvas } from '@/components/CollaborativeCanvas';
-import PeerReviewDashboard from '@/components/review/PeerReviewDashboard';
 import { ReputationDashboard } from '@/components/reputation/ReputationDashboard';
 import { EncryptedRoomChat } from '@/components/collaboration/EncryptedRoomChat';
 import { Users, Lightbulb, PenTool, Star, MessageSquare } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+
+// Heavy tab bodies load only when their tab is opened.
+const CollaborativeCanvas = dynamic(
+  () => import('@/components/CollaborativeCanvas').then((mod) => mod.CollaborativeCanvas),
+  { ssr: false, loading: () => <div className="h-[480px] w-full animate-pulse rounded-2xl bg-zinc-900/40" aria-busy="true" />, },
+);
+const PeerReviewDashboard = dynamic(() => import('@/components/review/PeerReviewDashboard'), { ssr: false });
 
 export default function CollaborativeLab() {
   const [activeTab, setActiveTab] = useState('ideas');
+  const { user } = useAuth();
 
   const tabs = [
     { id: 'ideas', label: 'Hackathon Ideas', icon: <Lightbulb className="w-4 h-4" /> },
@@ -52,7 +60,7 @@ export default function CollaborativeLab() {
 
         <div className="bg-bg-secondary/30 border border-border-theme rounded-2xl p-6 min-h-[600px]">
           {activeTab === 'ideas' && <IdeaGeneratorPanel />}
-          {activeTab === 'canvas' && <CollaborativeCanvas roomId="hackathon-general" />}
+          {activeTab === 'canvas' && <CollaborativeCanvas roomId="hackathon-general" userId={user?.id ?? 'guest'} />}
           {activeTab === 'reviews' && <PeerReviewDashboard />}
           {activeTab === 'reputation' && <ReputationDashboard />}
           {activeTab === 'chat' && <EncryptedRoomChat roomId="hackathon-general" />}
