@@ -31,7 +31,7 @@ let wabtPromise: Promise<WabtModule> | null = null;
 
 async function loadWabt(): Promise<WabtModule> {
   if (!wabtPromise) {
-    wabtPromise = import(/* webpackIgnore: true */ 'wabt')
+    wabtPromise = import('wabt')
       .then((mod) => (mod.default ?? mod)())
       .catch(() => {
         // Reset so a later attempt can retry rather than caching the failure.

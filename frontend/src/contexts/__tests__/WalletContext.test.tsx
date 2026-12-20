@@ -15,7 +15,13 @@
 import React from 'react';
 import { render, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { WalletProvider, useWallet, SESSION_PK_KEY } from '../WalletContext';
+import {
+  WalletProvider,
+  useWallet,
+  SESSION_PK_KEY,
+  WALLET_PROVIDERS,
+  WalletNotInstalledError,
+} from '../WalletContext';
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -99,6 +105,27 @@ afterEach(() => {
   vi.clearAllMocks();
   // @ts-ignore
   delete window.freighterApi;
+  delete window.walletConnect;
+});
+
+describe('WalletConnect adapter', () => {
+  it('fails explicitly when WalletConnect is unavailable instead of using fallback data', async () => {
+    const adapter = WALLET_PROVIDERS.find((provider) => provider.id === 'walletconnect');
+
+    expect(adapter).toBeDefined();
+    expect(adapter?.isInstalled()).toBe(false);
+    await expect(adapter?.connect()).rejects.toBeInstanceOf(WalletNotInstalledError);
+    await expect(adapter?.getPublicKey()).rejects.toBeInstanceOf(WalletNotInstalledError);
+    await expect(adapter?.signTransaction('unsigned-xdr')).rejects.toBeInstanceOf(
+      WalletNotInstalledError
+    );
+  });
+
+  it('does not expose the mock wallet outside development builds', () => {
+    if (process.env.NODE_ENV !== 'development') {
+      expect(WALLET_PROVIDERS.some((provider) => provider.id === 'mock')).toBe(false);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
