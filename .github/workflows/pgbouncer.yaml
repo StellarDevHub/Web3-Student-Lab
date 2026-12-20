@@ -1,0 +1,86 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pgbouncer-auth
+  namespace: web3-student-lab
+type: Opaque
+stringData:
+  # Format per line: "username" "SCRAM-SHA-256$..."
+  userlist.txt: |
+    "pgbouncer" "SCRAM-SHA-256$..."
+  # Used by pgbouncer-exporter (keep aligned with postgres/pgbouncer credentials)
+  exporter-dsn: "postgres://pgbouncer:REPLACE_ME@127.0.0.1:6432/pgbouncer?sslmode=disable"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pgbouncer-config
+  namespace: web3-student-lab
+data:
+  pgbouncer.ini: |
+    [databases]
+    * = host=postgres-primary.web3-student-lab.svc.cluster.local port=5432 auth_user=pgbouncer
+
+    [pgbouncer]
+    listen_addr = 0.0.0.0
+    listen_port = 6432
+    auth_type = scram-sha-256
+    auth_file = /etc/pgbouncer/userlist.txt
+    admin_users = pgbouncer
+    stats_users = pgbouncer
+    pool_mode = transaction
+    max_client_conn = 1000
+    default_pool_size = 50
+    ignore_startup_parameters = extra_float_digits
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgbouncer
+  namespace: web3-student-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pgbouncer
+  template:
+    metadata:
+      labels:
+        app: pgbouncer
+    spec:
+      containers:
+        - name: pgbouncer
+          image: edoburu/pgbouncer:latest
+          ports:
+            - containerPort: 6432
+              name: pg
+          volumeMounts:
+            - name: pgbouncer-config
+              mountPath: /etc/pgbouncer/pgbouncer.ini
+              subPath: pgbouncer.ini
+              readOnly: true
+            - name: pgbouncer-auth
+              mountPath: /etc/pgbouncer/userlist.txt
+              subPath: userlist.txt
+              readOnly: true
+        - name: pgbouncer-exporter
+          image: prometheuscommunity/postgres-exporter:latest # or repo's pgbouncer-exporter image
+          env:
+            - name: DATA_SOURCE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: pgbouncer-auth
+                  key: exporter-dsn
+          ports:
+            - containerPort: 9187
+              name: metrics
+      volumes:
+        - name: pgbouncer-config
+          configMap:
+            name: pgbouncer-config
+        - name: pgbouncer-auth
+          secret:
+            name: pgbouncer-auth
+            items:
+              - key: userlist.txt
+                path: userlist.txt
