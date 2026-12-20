@@ -434,3 +434,27 @@ struct Cursor {
     last_ledger: u32,
     override_active: bool,
 }
+
+// Inside Poller::poll_once (adjust field/method names to match existing Poller struct)
+let latest = self.client.get_latest_ledger_sequence().await?;
+let next_ledger = self.cursor.next_ledger();
+
+if next_ledger > latest {
+    // Chain is caught up: do not call get_ledger_seals on idle ticks.
+    tracing::debug!(
+        next_ledger,
+        latest,
+        "indexer caught up; skipping get_ledger_seals"
+    );
+    return Ok(PollOutcome::Idle);
+}
+
+let window_end = latest.min(next_ledger.saturating_add(self.batch_size.saturating_sub(1)));
+if next_ledger > window_end {
+    return Ok(PollOutcome::Idle);
+}
+
+let seals = self
+    .client
+    .get_ledger_seals(next_ledger..=window_end)
+    .await?;
