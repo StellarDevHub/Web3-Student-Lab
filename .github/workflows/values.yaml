@@ -1,0 +1,20 @@
+networkPolicy:
+  enabled: true
+  ingress:
+    prometheus:
+      enabled: true
+      namespaceSelector:
+        kubernetes.io/metadata.name: monitoring
+      # Optional podSelector when scraping is scoped to a specific operator/scraper pod
+      podSelector:
+        app.kubernetes.io/name: prometheus
+      port: 8080
+    # Existing ingress-nginx rule remains intact
+    rules:
+      - from:
+          - namespaceSelector:
+              matchLabels:
+                name: ingress-nginx
+        ports:
+          - protocol: TCP
+            port: 8080
