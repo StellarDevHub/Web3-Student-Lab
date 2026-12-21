@@ -31,7 +31,7 @@ interface AuthContextType {
   loginWithWallet: (providerName: string) => Promise<void>;
   register: (email: string, password: string, firstName: string, lastName: string, turnstileToken?: string) => Promise<AuthResponse>;
   refreshProfileStatus: () => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   error: string | null;
   clearError: () => void;
 }
@@ -39,6 +39,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const PROFILE_STATUS_COOLDOWN_MS = 15_000;
+const LOGOUT_DISCONNECT_TIMEOUT_MS = 2_000;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { publicKey, disconnect, authenticateWithWallet } = useWallet();
@@ -46,6 +47,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const userRef = useRef<User | null>(user);
+  const tokenRef = useRef<string | null>(token);
+  userRef.current = user;
+  tokenRef.current = token;
   const lastProfileCheckRef = useRef<Map<string, number>>(new Map());
   const profileCheckInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
 
@@ -96,7 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    if (user?.walletAddress === publicKey) {
+    if (userRef.current?.walletAddress === publicKey) {
       return;
     }
 
@@ -122,12 +127,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         const profileUser = result.user;
-        const resolvedUser = user ?? profileUser;
+        const resolvedUser = userRef.current ?? profileUser;
         setUser(resolvedUser);
         const session = await getStoredSession();
         await storeEncryptedSession({
           ...session,
-          token: token ?? session?.token ?? null,
+          token: tokenRef.current ?? session?.token ?? null,
           user: resolvedUser,
         });
         markWalletProfileComplete(publicKey, profileUser.email);
@@ -155,7 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     profileCheckInFlightRef.current.set(publicKey, request);
     await request;
-  }, [publicKey, user, token]);
+  }, [publicKey]);
 
   // Initialize auth state from localStorage on mount
   useEffect(() => {
@@ -214,11 +219,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Handle wallet connection checks separately
+  // Mark wallet profile complete when user and publicKey are both present
   useEffect(() => {
     if (user && publicKey) {
       markWalletProfileComplete(publicKey, user.email);
     }
+  }, [user, publicKey]);
+
+  // Handle wallet connection checks separately
+  useEffect(() => {
     getStoredSession()
       .then((session) => {
         if (!session?.user && publicKey) refreshProfileStatus();
@@ -226,7 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch((sessionError) => {
         console.error('Failed to read encrypted session profile:', sessionError);
       });
-  }, [user, publicKey, refreshProfileStatus]);
+  }, [publicKey, refreshProfileStatus]);
 
   // Synchronize authentication changes across tabs
   useEffect(() => {
@@ -351,14 +360,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const logout = () => {
+  const logout = async () => {
     try {
       getSessionBroadcastManager().broadcast('AUTH_LOGOUT', { reason: 'user_action' });
     } catch {}
     setUser(null);
     setToken(null);
     clearSessionStorage();
-    disconnect();
+    try {
+      await Promise.race([
+        Promise.resolve(disconnect()),
+        new Promise<void>((resolve) => setTimeout(resolve, LOGOUT_DISCONNECT_TIMEOUT_MS)),
+      ]);
+    } catch {}
     window.location.href = '/auth/login';
   };
 

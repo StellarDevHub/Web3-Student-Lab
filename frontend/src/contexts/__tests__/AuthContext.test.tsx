@@ -3,6 +3,8 @@ import { render, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AuthProvider, useAuth } from '../AuthContext';
 import { authAPI } from '@/lib/api';
+import { useWallet } from '../WalletContext';
+import * as credentialStorage from '@/lib/credentialStorage';
 
 vi.mock('@/lib/api', () => ({
   authAPI: {
@@ -157,5 +159,108 @@ describe('AuthContext Multi-Argument Token Passing & Turnstile Signatures (FE-05
       walletAddress: undefined,
       turnstileToken: undefined,
     });
+  });
+});
+
+describe('AuthContext Effect Stability & Async Logout (FE-116)', () => {
+  let authContext: ReturnType<typeof useAuth>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  const setup = async () => {
+    render(
+      <AuthProvider>
+        <AuthConsumer onAuthReady={(auth) => { authContext = auth; }} />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(authContext).toBeDefined();
+    });
+  };
+
+  it('keeps refreshProfileStatus stable and does not re-trigger getStoredSession when user or token updates', async () => {
+    const getStoredSessionSpy = vi.spyOn(credentialStorage, 'getStoredSession');
+
+    await setup();
+
+    const initialRefreshRef = authContext.refreshProfileStatus;
+    getStoredSessionSpy.mockClear();
+
+    vi.mocked(authAPI.login).mockResolvedValueOnce({
+      user: { id: '1', email: 'test@example.com', name: 'Test' },
+      token: 'mock-jwt-token',
+    } as any);
+
+    await act(async () => {
+      await authContext.login('test@example.com', 'password123');
+    });
+
+    expect(authContext.refreshProfileStatus).toBe(initialRefreshRef);
+    // Only called once by SESSION_STORAGE_EVENT sync, not re-triggered by the profile check effect
+    expect(getStoredSessionSpy).toHaveBeenCalledTimes(1);
+
+    getStoredSessionSpy.mockRestore();
+  });
+
+  it('awaits disconnect() completion before redirecting to /auth/login on logout', async () => {
+    let resolveDisconnect!: () => void;
+    const disconnectMock = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDisconnect = resolve;
+        })
+    );
+
+    vi.mocked(useWallet).mockReturnValue({
+      publicKey: null,
+      disconnect: disconnectMock,
+      authenticateWithWallet: vi.fn(),
+    } as any);
+
+    const originalLocation = window.location;
+    const locationMock = { ...originalLocation, href: '/dashboard' };
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      writable: true,
+      value: locationMock,
+    });
+
+    try {
+      await setup();
+
+      let logoutFinished = false;
+      let logoutPromise!: Promise<void>;
+
+      act(() => {
+        logoutPromise = authContext.logout().then(() => {
+          logoutFinished = true;
+        });
+      });
+
+      await waitFor(() => {
+        expect(disconnectMock).toHaveBeenCalledTimes(1);
+      });
+
+      // Redirect must not happen before disconnect() resolves
+      expect(logoutFinished).toBe(false);
+      expect(window.location.href).toBe('/dashboard');
+
+      await act(async () => {
+        resolveDisconnect();
+        await logoutPromise;
+      });
+
+      expect(logoutFinished).toBe(true);
+      expect(window.location.href).toBe('/auth/login');
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        writable: true,
+        value: originalLocation,
+      });
+    }
   });
 });
