@@ -91,6 +91,8 @@ export function useCollaborativeEditor(
   const [hasConflict, setHasConflict] = useState(false);
   const [pendingUpdateCount, setPendingUpdateCount] = useState(0);
 
+  const [activeEntry, setActiveEntry] = useState<RegistryEntry | null>(null);
+
   // Track which registry entry this mount "owns" so we can release the ref.
   const keyRef = useRef<string | null>(null);
   const entryRef = useRef<RegistryEntry | null>(null);
@@ -125,6 +127,7 @@ export function useCollaborativeEditor(
 
     entry.refCount += 1;
     entryRef.current = entry;
+    setActiveEntry(entry);
 
     const { doc, provider, queue } = entry;
 
@@ -230,6 +233,7 @@ export function useCollaborativeEditor(
 
       keyRef.current = null;
       entryRef.current = null;
+      setActiveEntry(null);
     };
     // roomId and userId are the stable identity for this session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -256,11 +260,9 @@ export function useCollaborativeEditor(
   // -----------------------------------------------------------------------
   // Derive values from the current registry entry
   // -----------------------------------------------------------------------
-  const entry = entryRef.current;
-
   return {
-    doc: entry?.doc ?? null,
-    awareness: entry?.provider.awareness ?? null,
+    doc: activeEntry?.doc ?? null,
+    awareness: activeEntry?.provider.awareness ?? null,
     isConnected,
     reconnectStatus,
     hasConflict,
