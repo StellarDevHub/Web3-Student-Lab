@@ -17,14 +17,14 @@ const mockWebusbCreate = vi.fn();
 const mockGetPublicKey = vi.fn();
 const mockSignTransaction = vi.fn();
 const mockSignatureBase = Buffer.from('mock-signature-base');
-const mockFromXDR = vi.fn(() => ({
+const mockFromXDR = vi.fn((_xdr: unknown, _network: unknown) => ({
   signatureBase: () => mockSignatureBase,
 }));
 
 vi.mock('@stellar/stellar-sdk', () => ({
   Networks: { PUBLIC: 'Public Global Stellar Network ; September 2015' },
   TransactionBuilder: {
-    fromXDR: (...args: unknown[]) => mockFromXDR(...args),
+    fromXDR: (xdr: unknown, network: unknown) => mockFromXDR(xdr, network),
   },
 }));
 
