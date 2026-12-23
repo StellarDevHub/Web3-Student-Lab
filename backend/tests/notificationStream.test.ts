@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { describe, expect, it, beforeEach } from '@jest/globals';
 import { Response } from 'express';
 import { sseSessionManager as manager, SseSessionManager } from '../src/sse/SseSessionManager.js';
@@ -8,18 +9,21 @@ import {
   NOTIFICATIONS_CHANNEL,
   replayMissedEvents,
   RECENT_EVENTS_PER_USER,
+  RECENT_EVENT_BYTES_MAX,
+  RECENT_USERS_MAX,
+  _recentUserCount,
 } from '../src/sse/notificationStream.js';
 
 const createMockResponse = (): Response => {
-  const chunks: string[] = [];
-  const res = {
-    write: jest.fn((chunk: string) => {
-      chunks.push(String(chunk));
-      return true;
-    }),
-    _chunks: chunks,
-  } as unknown as Response & { _chunks: string[] };
-  return res;
+  const res = new EventEmitter() as EventEmitter & {
+    destroyed: boolean;
+    writableEnded: boolean;
+    write: jest.Mock;
+  };
+  res.destroyed = false;
+  res.writableEnded = false;
+  res.write = jest.fn(() => true);
+  return res as unknown as Response;
 };
 
 const notifMessage = (id: string, title: string, userId?: string): string =>
@@ -157,6 +161,26 @@ describe('SSE Notification Stream (#1122)', () => {
     expect(allWrites).not.toContain('notif-0');
 
     manager.removeClient('alice', clientId);
+  });
+
+  it('bounds replay memory across inactive users', () => {
+    for (let i = 0; i < RECENT_USERS_MAX + 10; i += 1) {
+      forwardNotification(notifMessage(`notif-${i}`, 'A', `user-${i}`));
+    }
+
+    expect(_recentUserCount()).toBeLessThanOrEqual(RECENT_USERS_MAX);
+  });
+
+  it('does not retain oversized notification payloads in the replay cache', () => {
+    const oversized = JSON.stringify({
+      id: 'notif-large',
+      type: 'announcement',
+      userId: 'large-user',
+      message: 'x'.repeat(RECENT_EVENT_BYTES_MAX + 1),
+    });
+
+    expect(forwardNotification(oversized)).toBe(true);
+    expect(_recentCount('large-user')).toBe(0);
   });
 
   it('ignores malformed messages', () => {

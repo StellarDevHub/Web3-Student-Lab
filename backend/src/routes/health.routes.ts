@@ -211,8 +211,16 @@ router.get('/ready', readinessHandler);
  *     responses:
  *       200:
  *         description: All dependencies ready
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/DeepReadinessResult'
  *       503:
- *         description: One or more dependencies unavailable
+ *         description: One or more dependencies unavailable; checks contains per-subsystem diagnostics
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/DeepReadinessResult'
  */
 const deepReadinessHandler: RequestHandler = async (_req, res) => {
   try {

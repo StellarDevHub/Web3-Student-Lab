@@ -59,6 +59,52 @@ const options: swaggerJsdoc.Options = {
         },
       },
       schemas: {
+        DeepProbeResult: {
+          type: 'object',
+          properties: {
+            status: { type: 'string', enum: ['ready', 'unavailable'] },
+            latencyMs: { type: 'number' },
+            detail: { type: 'object', additionalProperties: true },
+            error: { type: 'string' },
+          },
+          required: ['status', 'latencyMs'],
+        },
+        DeepReadinessResult: {
+          type: 'object',
+          properties: {
+            status: { type: 'string', enum: ['ready', 'not_ready'] },
+            checks: {
+              type: 'object',
+              properties: {
+                database: { $ref: '#/components/schemas/DeepProbeResult' },
+                redis: { $ref: '#/components/schemas/DeepProbeResult' },
+                sorobanRpc: { $ref: '#/components/schemas/DeepProbeResult' },
+              },
+              required: ['database', 'redis', 'sorobanRpc'],
+            },
+            latency: {
+              type: 'object',
+              properties: {
+                p50Ms: { type: 'number' },
+                p95Ms: { type: 'number' },
+                p99Ms: { type: 'number' },
+              },
+              required: ['p50Ms', 'p95Ms', 'p99Ms'],
+            },
+            memory: {
+              type: 'object',
+              properties: {
+                rssMb: { type: 'number' },
+                heapTotalMb: { type: 'number' },
+                heapUsedMb: { type: 'number' },
+                externalMb: { type: 'number' },
+              },
+              required: ['rssMb', 'heapTotalMb', 'heapUsedMb', 'externalMb'],
+            },
+            checkedAt: { type: 'string', format: 'date-time' },
+          },
+          required: ['status', 'checks', 'latency', 'memory', 'checkedAt'],
+        },
         Error: {
           type: 'object',
           properties: {

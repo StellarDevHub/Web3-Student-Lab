@@ -298,4 +298,29 @@ describe('useCollaborativeEditor', () => {
     expect(provider.destroy).not.toHaveBeenCalled();
     expect(_providerRegistry.has('room-shared-td::user-s')).toBe(true);
   });
+
+  // -------------------------------------------------------------------------
+  it('exposes non-null doc and awareness immediately on disconnected mount and updates on room change', async () => {
+    const { useCollaborativeEditor, _providerRegistry } = await loadHook();
+
+    const { result, rerender } = renderHook(
+      ({ roomId }: { roomId: string }) => useCollaborativeEditor(roomId, 'user-rc'),
+      { initialProps: { roomId: 'room-rc-1' } }
+    );
+
+    const firstDoc = result.current.doc;
+    const firstAwareness = result.current.awareness;
+    expect(result.current.isConnected).toBe(false);
+    expect(firstDoc).toBeInstanceOf(Y.Doc);
+    expect(firstAwareness).not.toBeNull();
+
+    rerender({ roomId: 'room-rc-2' });
+
+    expect(_providerRegistry.has('room-rc-1::user-rc')).toBe(false);
+    expect(_providerRegistry.has('room-rc-2::user-rc')).toBe(true);
+    expect(result.current.doc).toBeInstanceOf(Y.Doc);
+    expect(result.current.doc).not.toBe(firstDoc);
+    expect(result.current.awareness).not.toBeNull();
+    expect(result.current.awareness).not.toBe(firstAwareness);
+  });
 });

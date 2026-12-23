@@ -5,15 +5,15 @@ import {
   WAT_ADD,
   WAT_DISALLOWED_IMPORT,
   WAT_IMPORTED_MEMORY,
+  WAT_IMPORTED_MEMORY_OVER_BUDGET,
   WAT_INFINITE_LOOP,
   WAT_MEMORY_OVER_BUDGET,
   WAT_MEMORY_UNBOUNDED,
   WAT_TRAP,
 } from './fixtures/wasmFixtures.js';
 
-// Worker spin-up + real execution needs a bit more headroom than the
-// default 5s Jest timeout, especially for the gas-exhaustion case which
-// runs millions of metered instructions.
+// Worker spin-up + real execution needs more headroom than the sandbox's
+// 2s wall-clock limit, especially for gas-exhaustion coverage.
 jest.setTimeout(20_000);
 
 describe('wasmSandboxEngine.runSandboxedWasm', () => {
@@ -33,6 +33,22 @@ describe('wasmSandboxEngine.runSandboxedWasm', () => {
     expect(result.durationMs).toBeGreaterThanOrEqual(0);
   });
 
+  it('caps requested limits at the sandbox hard ceilings', async () => {
+    const wasmBase64 = await compileWatToBase64(WAT_ADD);
+    const result = await runSandboxedWasm({
+      wasmBase64,
+      functionName: 'add',
+      args: [2, 3],
+      gasLimit: 2_000_000,
+      memoryLimitBytes: 100 * 1024 * 1024,
+      timeoutMs: 10_000,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.gasLimit).toBe(1_000_000);
+    expect(result.memoryLimitBytes).toBe(50 * 1024 * 1024);
+  });
+
   it('terminates a runaway loop via gas metering without crashing the host process', async () => {
     const wasmBase64 = await compileWatToBase64(WAT_INFINITE_LOOP);
     const result = await runSandboxedWasm({
@@ -43,6 +59,7 @@ describe('wasmSandboxEngine.runSandboxedWasm', () => {
 
     expect(result.success).toBe(false);
     expect(result.terminationReason).toBe('gas-exhausted');
+    expect(result.gasUsed).toBe(result.gasLimit);
     expect(result.error).toMatch(/gas budget/i);
     // The fact that this assertion runs at all proves the host process
     // survived the infinite loop.
@@ -67,6 +84,14 @@ describe('wasmSandboxEngine.runSandboxedWasm', () => {
 
   it('rejects a module with unbounded local memory', async () => {
     const wasmBase64 = await compileWatToBase64(WAT_MEMORY_UNBOUNDED);
+    const result = await runSandboxedWasm({ wasmBase64, functionName: 'touch' });
+
+    expect(result.success).toBe(false);
+    expect(result.terminationReason).toBe('memory-limit-exceeded');
+  });
+
+  it('rejects imported memory whose minimum exceeds the sandbox budget', async () => {
+    const wasmBase64 = await compileWatToBase64(WAT_IMPORTED_MEMORY_OVER_BUDGET);
     const result = await runSandboxedWasm({ wasmBase64, functionName: 'touch' });
 
     expect(result.success).toBe(false);

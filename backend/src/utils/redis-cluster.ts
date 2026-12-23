@@ -14,6 +14,7 @@
  */
 
 import { Cluster } from 'ioredis';
+import { closeRedisClient, shutdownCoordinator } from './shutdown.js';
 
 export interface RedisClusterConfig {
   /** Comma-separated list of cluster nodes (host:port). */
@@ -61,7 +62,7 @@ export function createClusterClient(
     );
   }
 
-  return new Cluster(nodes, {
+  const cluster = new Cluster(nodes, {
     redisOptions: {
       password: config?.password || process.env.REDIS_CLUSTER_PASSWORD,
       maxRetriesPerRequest: config?.maxRetriesPerRequest ?? DEFAULT_CONFIG.maxRetriesPerRequest,
@@ -73,6 +74,8 @@ export function createClusterClient(
       return Math.min(times * 100, 2000);
     },
   });
+  shutdownCoordinator.registerClient(() => closeRedisClient(cluster));
+  return cluster;
 }
 
 /**

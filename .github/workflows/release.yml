@@ -4,10 +4,24 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: write
+
 jobs:
+  dependency-security:
+    name: Dependency security gate
+    uses: ./.github/workflows/malware-pr-guard.yml
+    secrets: inherit
+
+  secret-security:
+    name: Secret scanning gate
+    uses: ./.github/workflows/secret-scan.yml
+    secrets: inherit
+
   build_release_assets:
     name: Build WASM Contracts & Frontend Release Bundle
     runs-on: ubuntu-latest
+    needs: [dependency-security, secret-security]
     steps:
       - name: Checkout Codebase
         uses: actions/checkout@v4
