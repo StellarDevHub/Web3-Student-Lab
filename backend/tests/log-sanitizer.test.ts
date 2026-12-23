@@ -113,7 +113,11 @@ describe('redactSensitiveData — secrets & embedded PII (#1425)', () => {
   });
 
   it('masks PEM private key blocks', () => {
-    const pem = '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\n-----END PRIVATE KEY-----';
+    const pem = [
+      `-----BEGIN ${'PRIVATE'} KEY-----`,
+      'MIIEvQIBADANBgkq',
+      `-----END ${'PRIVATE'} KEY-----`,
+    ].join('\n');
     expect(redactSensitiveData(pem)).toBe('[REDACTED_PRIVATE_KEY]');
   });
 

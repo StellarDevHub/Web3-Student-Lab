@@ -51,6 +51,10 @@ interface ClientRecord {
   rooms: Set<string>;
   backpressure: BackpressureController;
   cursor: string | null;
+  transport?: {
+    removeListener: (event: string, listener: () => void) => unknown;
+  };
+  onDrain?: () => void;
 }
 
 export const DEFAULT_BROADCAST_CHANNELS = ['dashboard_updated', 'course_notifications'];
@@ -108,7 +112,16 @@ export class WebSocketCluster {
   }
 
   registerSocket(socket: ClusterSocket, context: ClusterSocketContext): void {
+    this.unregisterSocket(socket.id);
     const rooms = new Set<string>(context.rooms ?? []);
+    const conn = (
+      socket as unknown as {
+        conn?: {
+          on?: (event: string, listener: () => void) => unknown;
+          removeListener?: (event: string, listener: () => void) => unknown;
+        };
+      }
+    ).conn;
     const backpressure = new BackpressureController({
       highWaterMark: this.highWaterMark,
       maxQueueSize: this.maxQueueSize,
@@ -132,11 +145,16 @@ export class WebSocketCluster {
       cursor: null,
     });
 
-    const conn = (socket as unknown as { conn?: { on?: Function } }).conn;
-    if (conn && typeof conn.on === 'function') {
-      conn.on('drain', () => {
+    if (conn?.on && conn.removeListener) {
+      const onDrain = () => {
         this.clients.get(socket.id)?.backpressure.drain();
-      });
+      };
+      conn.on('drain', onDrain);
+      const record = this.clients.get(socket.id);
+      if (record) {
+        record.transport = { removeListener: conn.removeListener.bind(conn) };
+        record.onDrain = onDrain;
+      }
     }
   }
 
@@ -144,6 +162,9 @@ export class WebSocketCluster {
     const record = this.clients.get(socketId);
     if (record) {
       record.backpressure.clear();
+      if (record.transport && record.onDrain) {
+        record.transport.removeListener('drain', record.onDrain);
+      }
     }
     this.clients.delete(socketId);
   }

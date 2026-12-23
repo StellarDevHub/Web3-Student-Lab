@@ -47,9 +47,15 @@ export const WAT_MEMORY_WITHIN_BUDGET = `(module
   (func (export "touch") (result i32)
     (i32.load (i32.const 0))))`;
 
-/** Defines a local memory whose maximum exceeds the 128MB sandbox budget (4096 pages = 256MB). */
+/** Defines a local memory whose maximum exceeds the 50MB sandbox budget. */
 export const WAT_MEMORY_OVER_BUDGET = `(module
   (memory (export "memory") 1 4096)
+  (func (export "touch") (result i32)
+    (i32.load (i32.const 0))))`;
+
+/** Imports memory whose initial size already exceeds the 50MB sandbox budget. */
+export const WAT_IMPORTED_MEMORY_OVER_BUDGET = `(module
+  (import "env" "memory" (memory 801))
   (func (export "touch") (result i32)
     (i32.load (i32.const 0))))`;
 

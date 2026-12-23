@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import streamsRouter from './streams.routes.js';
 import activityLogRouter from '../dashboard/activityLog.routes.js';
 import dashboardRoutes from '../dashboard/dashboard.routes.js';
 import feedbackRouter from '../feedback/feedback.routes.js';
@@ -66,6 +67,7 @@ const router: ReturnType<typeof Router> = Router();
 router.use(optionalWorkspaceMiddleware);
 
 router.use('/health', healthRouter);
+router.use('/streams', streamsRouter);
 router.use('/analytics', analyticsRouter);
 router.use('/students', studentsRouter);
 
