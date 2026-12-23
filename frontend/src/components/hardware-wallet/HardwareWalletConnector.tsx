@@ -4,7 +4,18 @@ import { useState } from 'react';
 import { useHardwareWallet } from '@/hooks/useHardwareWallet';
 
 export default function HardwareWalletConnector() {
-  const { isSupported, isConnected, isBusy, address, error, connect, disconnect, signPersonalMessage } = useHardwareWallet();
+  const {
+    isSupported,
+    isConnected,
+    isBusy,
+    needsReconnect,
+    address,
+    error,
+    connect,
+    reconnect,
+    disconnect,
+    signPersonalMessage,
+  } = useHardwareWallet();
   const [message, setMessage] = useState('This is a sample contract signing request.');
   const [signature, setSignature] = useState<string | null>(null);
 
@@ -52,6 +63,23 @@ export default function HardwareWalletConnector() {
           Disconnect
         </button>
       </div>
+
+      {needsReconnect && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-200"
+          role="status"
+        >
+          <span>Ledger connection paused. Reconnect to continue.</span>
+          <button
+            type="button"
+            className="rounded-full border border-amber-500/40 px-3 py-1 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/10 disabled:opacity-50"
+            disabled={isBusy}
+            onClick={() => void reconnect()}
+          >
+            Reconnect Ledger
+          </button>
+        </div>
+      )}
 
       <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900 p-4">
         <label className="text-sm font-medium text-slate-300">

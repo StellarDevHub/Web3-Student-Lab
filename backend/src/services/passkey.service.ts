@@ -12,6 +12,7 @@ import { createHash, randomBytes } from 'crypto';
 import { Redis } from 'ioredis';
 import type { PrismaClient } from '@prisma/client';
 import prisma from '../db/index.js';
+import { closeRedisClient, shutdownCoordinator } from '../utils/shutdown.js';
 
 const prismaClient = prisma;
 
@@ -103,6 +104,7 @@ export class PasskeyService {
   constructor(redisUrl?: string) {
     this.redis = new Redis(redisUrl || process.env.REDIS_URL || 'redis://localhost:6379');
     this.prisma = prismaClient;
+    shutdownCoordinator.registerClient(() => closeRedisClient(this.redis));
   }
 
   // -----------------------------------------------------------------------

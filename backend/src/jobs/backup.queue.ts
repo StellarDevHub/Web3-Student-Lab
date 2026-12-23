@@ -1,4 +1,5 @@
 import { Queue } from 'bullmq';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 
 export const BACKUP_QUEUE_NAME = 'backup-queue';
 
@@ -27,3 +28,5 @@ export const backupQueue = new Queue(BACKUP_QUEUE_NAME, {
     },
   },
 });
+
+shutdownCoordinator.registerQueue(() => backupQueue.close());

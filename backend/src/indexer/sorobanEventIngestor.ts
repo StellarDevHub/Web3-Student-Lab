@@ -67,6 +67,11 @@ export class SorobanEventIngestor {
   private lastProcessedTimestamp: number = Date.now();
   private consecutiveFailures: number = 0;
 
+  // Mutex: promise that resolves when any in-flight flush completes.
+  private flushPromise: Promise<void> | null = null;
+  // Flag: new events arrived while a flush was running; schedule another flush.
+  private pendingFlush: boolean = false;
+
   constructor(options: IngestorOptions = {}) {
     this.horizonUrl = options.horizonUrl || process.env.HORIZON_URL || 'https://horizon-testnet.stellar.org';
     this.sorobanRpcUrl = options.sorobanRpcUrl || process.env.SOROBAN_RPC_URL;
@@ -153,6 +158,28 @@ export class SorobanEventIngestor {
   public async flushBuffer(): Promise<void> {
     if (this.buffer.length === 0) return;
 
+    // If a flush is already running, mark that new events arrived and return.
+    // The running flush will re-check and schedule another round if needed.
+    if (this.flushPromise) {
+      this.pendingFlush = true;
+      return;
+    }
+
+    this.flushPromise = this._doFlush().finally(() => {
+      this.flushPromise = null;
+      // If new events arrived while we were flushing, kick off another round.
+      if (this.pendingFlush && this.buffer.length > 0) {
+        this.pendingFlush = false;
+        void this.flushBuffer();
+      }
+    });
+
+    return this.flushPromise;
+  }
+
+  private async _doFlush(): Promise<void> {
+    if (this.buffer.length === 0) return;
+
     const batch = this.buffer.splice(0, this.batchSize);
     const startTime = Date.now();
 
@@ -162,24 +189,29 @@ export class SorobanEventIngestor {
       this.totalIngested += inserted;
       this.totalDuplicates += duplicates;
 
-      // 2. Dispatch inserted events to BullMQ & WebSockets
-      for (const evt of batch) {
-        if (this.eventQueue) {
-          try {
-            await this.eventQueue.add(
-              'process-event',
-              evt,
-              {
-                jobId: evt.id,
-                removeOnComplete: true,
-                removeOnFail: 500,
-              }
-            );
-          } catch {
-            // Queue offline fallback
-          }
+      // 2. Dispatch inserted events to BullMQ using addBulk for atomicity.
+      if (this.eventQueue) {
+        const bulkJobs = batch.map((evt) => ({
+          name: 'process-event',
+          data: evt,
+          opts: {
+            jobId: evt.id,
+            removeOnComplete: true,
+            removeOnFail: 500,
+          },
+        }));
+        try {
+          await this.eventQueue.addBulk(bulkJobs);
+        } catch (queueErr: any) {
+          // Queue failure must NOT advance the checkpoint — events will be retried.
+          logger.error(`[SorobanEventIngestor] BullMQ addBulk failed, aborting checkpoint: ${queueErr.message}`);
+          this.buffer.unshift(...batch);
+          return;
         }
+      }
 
+      // 3. WebSocket broadcast
+      for (const evt of batch) {
         if (this.wsBroadcaster) {
           if (evt.contractId) {
             this.wsBroadcaster(`contract:${evt.contractId}`, evt);
@@ -191,7 +223,7 @@ export class SorobanEventIngestor {
         }
       }
 
-      // 3. Checkpoint cursor
+      // 4. Checkpoint cursor — only after all durable sinks succeed.
       const lastEvent = batch[batch.length - 1];
       if (lastEvent?.pagingToken) {
         this.currentCursor = lastEvent.pagingToken;
@@ -292,7 +324,7 @@ export class SorobanEventIngestor {
 
         if (dataLine) {
           const rawJson = dataLine.replace(/^data:\s*/, '').trim();
-          if (rawJson && rawJson !== '"hello"') {
+          if (rawJson && rawJson !== '"\hello"') {
             try {
               const parsed = JSON.parse(rawJson);
               const normalized = this.normalizeHorizonEvent(parsed);

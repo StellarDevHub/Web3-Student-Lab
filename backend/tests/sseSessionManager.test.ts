@@ -1,10 +1,17 @@
+import { EventEmitter } from 'node:events';
 import { Response } from 'express';
 import { SseSessionManager } from '../src/sse/SseSessionManager.js';
 
 const createMockResponse = (): Response => {
-  return {
-    write: jest.fn(),
-  } as unknown as Response;
+  const response = new EventEmitter() as EventEmitter & {
+    destroyed: boolean;
+    writableEnded: boolean;
+    write: jest.Mock;
+  };
+  response.destroyed = false;
+  response.writableEnded = false;
+  response.write = jest.fn(() => true);
+  return response as unknown as Response;
 };
 
 describe('SseSessionManager', () => {
@@ -42,6 +49,17 @@ describe('SseSessionManager', () => {
     manager.emitToUser('user-2', 'user_metrics_updated', {
       type: 'EXPORT_COMPLETED',
     });
+
+    expect(response.write).not.toHaveBeenCalled();
+  });
+
+  it('removes clients and clears their heartbeat when the response closes', () => {
+    const manager = new SseSessionManager(60000);
+    const response = createMockResponse();
+
+    manager.addClient('user-3', response);
+    response.emit('close');
+    manager.emitToUser('user-3', 'user_metrics_updated', { type: 'EXPORT_COMPLETED' });
 
     expect(response.write).not.toHaveBeenCalled();
   });

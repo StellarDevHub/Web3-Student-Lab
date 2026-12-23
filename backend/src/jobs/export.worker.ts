@@ -8,6 +8,7 @@ import { broadcastEvent } from '../websocket/gateway.js';
 
 import fsSync from 'fs';
 import { Queue } from 'bullmq';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 
 const EXPORTS_DIR = path.join(process.cwd(), 'exports');
 
@@ -174,5 +175,10 @@ worker.on('failed', (job, err) => {
     });
   }
 });
+
+shutdownCoordinator.registerWorker(async () => {
+  await Promise.all([worker.close(), _cleanupWorker.close()]);
+});
+shutdownCoordinator.registerQueue(() => cleanupQueue.close());
 
 export default worker;

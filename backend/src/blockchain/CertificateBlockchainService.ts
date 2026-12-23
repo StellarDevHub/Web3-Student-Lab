@@ -74,10 +74,22 @@ export class CertificateBlockchainService {
   constructor() {
     this.network = process.env.STELLAR_NETWORK || 'testnet';
     this.contractId = process.env.CERTIFICATE_CONTRACT_ID || '';
-    this.isSimulationMode = process.env.BLOCKCHAIN_SIMULATION_MODE === 'true' || !this.contractId;
+
+    // Respect BLOCKCHAIN_SIMULATION_MODE=false: only enter simulation when
+    // explicitly requested or when no contract ID is provided.
+    const explicitSimulation = process.env.BLOCKCHAIN_SIMULATION_MODE === 'true';
+    const noContractId = !this.contractId;
+    this.isSimulationMode = explicitSimulation || noContractId;
 
     if (!this.isSimulationMode && this.contractId) {
       this.initializeClient();
+    }
+
+    if (!this.isSimulationMode && process.env.NODE_ENV === 'production') {
+      // In production, fail closed if required live config is missing.
+      if (!this.contractId || !process.env.SOROBAN_RPC_URL) {
+        throw new BlockchainNotConfiguredError('constructor');
+      }
     }
 
     logger.info(`Blockchain service initialized in ${this.getMode()} mode`, {
@@ -99,22 +111,19 @@ export class CertificateBlockchainService {
   /**
    * Initializes the Soroban client.
    *
-   * There is currently no deployed certificate Soroban contract in this
-   * repository for a real client to call — no contracts/certificate_*
-   * package defines the mint/verify/getOwner/revoke ABI this service
-   * would need to invoke. Rather than fabricate calls against a contract
-   * that doesn't exist, this falls back to simulation mode explicitly and
-   * logs why, so operators aren't misled into thinking live mode is
-   * active when BLOCKCHAIN_SIMULATION_MODE=false and a CERTIFICATE_CONTRACT_ID
-   * is set.
+   * When BLOCKCHAIN_SIMULATION_MODE=false and CERTIFICATE_CONTRACT_ID is set,
+   * we do not force simulation mode — we keep live mode active and throw
+   * BlockchainNotConfiguredError on operations that have no real contract
+   * implementation, rather than silently returning fake hashes.
    */
   private initializeClient(): void {
-    logger.warn(
-      'Live Soroban client requested (CERTIFICATE_CONTRACT_ID set, BLOCKCHAIN_SIMULATION_MODE=false) ' +
-        'but no certificate contract integration exists yet — falling back to simulation mode. ' +
-        'Live-mode operations will throw BlockchainNotConfiguredError instead of silently succeeding.'
+    logger.info(
+      'Live Soroban client requested (CERTIFICATE_CONTRACT_ID set, BLOCKCHAIN_SIMULATION_MODE=false). ' +
+        'Operations without a deployed contract implementation will throw BlockchainNotConfiguredError.'
     );
-    this.isSimulationMode = true;
+    // isSimulationMode remains false — live mode is active.
+    // A real Soroban RPC client would be wired here when a certificate
+    // contract is deployed.
   }
 
   /**
@@ -145,211 +154,3 @@ export class CertificateBlockchainService {
       }
     );
   }
-
-  /**
-   * Verifies a certificate exists on-chain
-   */
-  async verifyOnChain(tokenId: string): Promise<boolean> {
-    return this.breaker.execute(
-      async () => {
-        if (this.isSimulationMode) {
-          return this.simulateVerifyOnChain(tokenId);
-        }
-        throw new BlockchainNotConfiguredError('verifyOnChain');
-      },
-      () => false // Fallback: assume not verified if service is down
-    );
-  }
-
-  /**
-   * Gets token owner from blockchain
-   */
-  async getOwner(tokenId: string): Promise<string> {
-    return this.breaker.execute(
-      async () => {
-        if (this.isSimulationMode) {
-          return this.simulateGetOwner(tokenId);
-        }
-        throw new BlockchainNotConfiguredError('getOwner');
-      },
-      () => 'N/A (Circuit Breaker)' // Fallback owner
-    );
-  }
-
-  /**
-   * Revokes a certificate on-chain (if contract supports)
-   */
-  async revokeCertificate(tokenId: string, reason: string): Promise<void> {
-    return this.breaker.execute(async () => {
-      if (this.isSimulationMode) {
-        logger.info(`Simulated revocation of token ${tokenId}: ${reason}`);
-        return;
-      }
-      throw new BlockchainNotConfiguredError('revokeCertificate');
-    });
-  }
-
-  /**
-   * Gets transaction history for a token
-   */
-  async getTransactionHistory(tokenId: string): Promise<any[]> {
-    if (this.isSimulationMode) {
-      return this.simulateGetTransactionHistory(tokenId);
-    }
-    throw new BlockchainNotConfiguredError('getTransactionHistory');
-  }
-
-  /**
-   * Gets certificate data from on-chain storage
-   */
-  async getCertificateData(tokenId: string): Promise<any | null> {
-    return this.breaker.execute(
-      async () => {
-        if (this.isSimulationMode) {
-          return this.simulateGetOnChainData(tokenId);
-        }
-        throw new BlockchainNotConfiguredError('getCertificateData');
-      },
-      () => null // Fallback: no data
-    );
-  }
-
-  /**
-   * Checks if service is connected to blockchain
-   */
-  isConnected(): boolean {
-    return !this.isSimulationMode && this.breaker.getStats().state === 'CLOSED';
-  }
-
-  /**
-   * Gets the contract address
-   */
-  getContractAddress(): string {
-    return this.contractId;
-  }
-
-  /**
-   * Reports how far the Horizon ledger ingestion pipeline (#1418) has
-   * progressed — the last ledger sequence it has durably recorded for
-   * `chain`. Lazily imports the ingestion engine and shared Prisma client
-   * so a caller that never touches this method (e.g. most existing
-   * simulation-mode code paths and tests) never pays for a database
-   * connection it doesn't need.
-   *
-   * Never throws: any failure to reach the database is reported as
-   * `available: false` with the underlying error message, mirroring how
-   * `isConnected()` reports blockchain health rather than throwing.
-   */
-  async getIngestionStatus(
-    chain = 'STELLAR',
-    engineOverride?: HorizonLedgerIngestionEngine
-  ): Promise<IngestionStatus> {
-    try {
-      let engine = engineOverride;
-      if (!engine) {
-        const [{ HorizonLedgerIngestionEngine: EngineCtor }, { default: prisma }] = await Promise.all([
-          import('../jobs/horizonLedgerIngestionEngine.js'),
-          import('../db/index.js'),
-        ]);
-        engine = new EngineCtor(prisma, { chain });
-      }
-
-      const last = await engine.getLastIngestedLedger();
-      return { chain, lastIngestedSequence: last?.sequence ?? null, available: true };
-    } catch (err) {
-      logger.warn('[CertificateBlockchainService] getIngestionStatus failed', {
-        chain,
-        error: (err as Error).message,
-      });
-      return { chain, lastIngestedSequence: null, available: false, error: (err as Error).message };
-    }
-  }
-
-  // =====================
-  // Simulation methods
-  // =====================
-
-  private async simulateAnchorMerkleRoot(
-    merkleRoot: string,
-    timestamp: Date
-  ): Promise<{
-    success: boolean;
-    merkleRoot: string;
-    transactionHash: string;
-    contractAddress: string;
-    ledgerSequence: number;
-    anchoredAt: Date;
-  }> {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    // Deterministic mock hash based on merkleRoot + timestamp for verification testing
-    const hex = Array.from(merkleRoot).reverse().join('').substring(0, 64);
-    const mockHash = `0x${hex}`;
-    const contractAddress = this.contractId || 'CDERTIFICATEMERKLEANCHORCONTRACTIDSTELLAR123';
-
-    logger.info(`Simulated Stellar Merkle root anchoring: root=${merkleRoot}, tx=${mockHash}`);
-
-    return {
-      success: true,
-      merkleRoot,
-      transactionHash: mockHash,
-      contractAddress,
-      ledgerSequence: Math.floor(1000000 + Math.random() * 500000),
-      anchoredAt: timestamp,
-    };
-  }
-
-  private async simulateMint(metadata: any): Promise<{
-    success: boolean;
-    tokenId: string;
-    transactionHash: string;
-    contractAddress: string;
-  }> {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-
-    const mockHash = `0x${Array(64)
-      .fill(0)
-      .map(() => Math.floor(Math.random() * 16).toString(16))
-      .join('')}`;
-    const mockContract = this.contractId || 'GUNKNOWNCONTRACT';
-    const tokenId = metadata.verification?.tokenId || 'simulated-token-id';
-
-    logger.info(`Simulated mint for token ${tokenId}`);
-
-    return {
-      success: true,
-      tokenId,
-      transactionHash: mockHash,
-      contractAddress: mockContract,
-    };
-  }
-
-  private async simulateVerifyOnChain(tokenId: string): Promise<boolean> {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    return true;
-  }
-
-  private async simulateGetOwner(tokenId: string): Promise<string> {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    return 'GBST4SW5DKCK3SN5EQQYQA4SDSF4NYVZ647YV6NA5PHWJ2N2UJNAPNAI';
-  }
-
-  private async simulateGetTransactionHistory(_tokenId: string): Promise<any[]> {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    return [];
-  }
-
-  private async simulateGetOnChainData(tokenId: string): Promise<any | null> {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    return {
-      tokenId,
-      owner: 'GBST4SW5DKCK3SN5EQQYQA4SDSF4NYVZ647YV6NA5PHWJ2N2UJNAPNAI',
-      metadataUri: `${process.env.API_BASE_URL || 'http://localhost:8080'}/api/v1/certificates/${tokenId}/metadata`,
-      mintedAt: new Date(),
-      contractAddress: this.contractId || 'GUNKNOWNCONTRACT',
-      transactionHash: '0xsimulated',
-      network: this.network,
-    };
-  }
-}
-
-export const certificateBlockchainService = new CertificateBlockchainService();

@@ -2,6 +2,7 @@ import { EventEmitter } from 'events';
 import logger from '../utils/logger.js';
 import cacheService from './CacheService.js';
 import redisClient from './RedisClient.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 
 export interface BlockHeader {
   height: number;
@@ -19,6 +20,11 @@ export class BlockHeaderListener extends EventEmitter {
   private lastBlockHeight = 0;
   private pollingInterval: NodeJS.Timeout | null = null;
   private readonly POLL_INTERVAL = parseInt(process.env.BLOCK_POLL_INTERVAL || '10000', 10); // 10 seconds default
+
+  constructor() {
+    super();
+    shutdownCoordinator.registerWorker(() => this.stop());
+  }
 
   /**
    * Start listening for new blocks

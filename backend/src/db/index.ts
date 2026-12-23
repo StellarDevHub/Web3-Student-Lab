@@ -3,13 +3,8 @@ import config from '../config/env.config.js';
 import { encryptionMiddleware } from '../middleware/prismaEncryption.js';
 import { getWorkspaceId, isSystemContext, WorkspaceAuthorizationError } from '../middleware/WorkspaceContext.js';
 import logger from '../utils/logger.js';
-import { rowLevelSecurityExtension, withWorkspaceTransaction } from './prismaMiddleware.js';
-import {
-  getDatabaseRoleForOperation,
-  getPreferredReplicaRegion,
-  isReadOperation,
-  pinCurrentSessionToPrimary,
-} from './requestContext.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
+import { getDatabaseRoleForOperation } from './requestContext.js';
 import { workspaceModels } from './workspaceModels.js';
 
 const globalForPrisma = globalThis as unknown as {
@@ -392,3 +387,7 @@ const workspaceTransaction = <R>(fn: (tx: typeof prisma) => Promise<R>, options?
 
 export { getReplicaPoolStatus, prisma, readPrisma, workspaceTransaction };
 export default routedPrisma as PrismaClient;
+
+shutdownCoordinator.registerClient(async () => {
+  await Promise.all([prisma.$disconnect(), readPrisma.$disconnect()]);
+});

@@ -3,6 +3,7 @@ import TransportWebHID from '@ledgerhq/hw-transport-webhid';
 import TransportWebUSB from '@ledgerhq/hw-transport-webusb';
 import Str from '@ledgerhq/hw-app-str';
 import { Networks, TransactionBuilder } from '@stellar/stellar-sdk';
+import { StrKey } from '@stellar/stellar-sdk';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -30,7 +31,9 @@ export interface UseHardwareWalletResult {
   warning: string | null;
   devicePrompt: string | null;
   isAwaitingConfirmation: boolean;
+  needsReconnect: boolean;
   connect: (opts?: { transport?: 'webhid' | 'webusb'; derivationPath?: string }) => Promise<void>;
+  reconnect: () => Promise<void>;
   disconnect: () => Promise<void>;
   signPersonalMessage: (message: string) => Promise<string | null>;
   signTransaction: (
@@ -48,6 +51,7 @@ const DEFAULT_DERIVATION_PATH = "44'/148'/0'";
 const BASE_DERIVATION_PREFIX = "44'/148'";
 const CONNECT_TIMEOUT_MS = 30_000;
 const SIGN_TIMEOUT_MS = 60_000;
+type LedgerTransport = ConstructorParameters<typeof Str>[0];
 
 function isValidStellarPath(path: string): boolean {
   // Allow m/44'/148'/0' and m/44'/148'/0'/0' etc.
@@ -60,6 +64,30 @@ function normalizePath(path: string): string {
 
 function getStellarDerivationPath(accountIndex: number): string {
   return `44'/148'/${accountIndex}'`;
+}
+
+function normalizePublicKey(result: unknown): string | null {
+  if (typeof result === 'string') return result;
+  if (!result || typeof result !== 'object') return null;
+
+  if ('publicKey' in result && typeof result.publicKey === 'string') return result.publicKey;
+  if ('address' in result && typeof result.address === 'string') return result.address;
+  if ('rawPublicKey' in result && result.rawPublicKey instanceof Uint8Array) {
+    return StrKey.encodeEd25519PublicKey(Buffer.from(result.rawPublicKey));
+  }
+  return null;
+}
+
+function normalizeSignature(result: unknown): string | null {
+  if (typeof result === 'string') return result;
+  if (!result || typeof result !== 'object' || !('signature' in result)) return null;
+
+  const signature = result.signature;
+  if (typeof signature === 'string') return signature;
+  if (signature instanceof Uint8Array) {
+    return Array.from(signature, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+  return null;
 }
 
 // ─── Error mapping ──────────────────────────────────────────────────────────
@@ -123,7 +151,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string)
 // ─── Hook ────────────────────────────────────────────────────────────────────
 
 export const useHardwareWallet = (): UseHardwareWalletResult => {
-  const [transport, setTransport] = useState<TransportWebHID | TransportWebUSB | null>(null);
+  const [transport, setTransport] = useState<LedgerTransport | null>(null);
   const [transportType, setTransportType] = useState<TransportType>(null);
   const [address, setAddress] = useState<string | null>(null);
   const [publicKey, setPublicKey] = useState<string | null>(null);
@@ -145,6 +173,14 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
       }
     };
   }, []);
+  const [needsReconnect, setNeedsReconnect] = useState(false);
+  const activeTransportRef = useRef<LedgerTransport | null>(null);
+  const preferredTransportRef = useRef<{
+    type: Exclude<TransportType, null>;
+    path: string;
+  } | null>(null);
+  const reconnectInFlightRef = useRef(false);
+  const manualDisconnectRef = useRef(false);
 
   const supportedTransports: TransportType[] = [];
   if (typeof window !== 'undefined') {
@@ -168,6 +204,106 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
     setDerivationPathState(normalized);
     setError(null);
   }, []);
+
+  const listenForDisconnect = useCallback((activeTransport: LedgerTransport) => {
+    activeTransport.on?.('disconnect', () => {
+      activeTransportRef.current = null;
+      setTransport(null);
+      setTransportType(null);
+      setAddress(null);
+      setPublicKey(null);
+      setAccounts([]);
+      setConnectionStatus('disconnected');
+      setDevicePrompt(null);
+      if (!manualDisconnectRef.current && preferredTransportRef.current) {
+        setNeedsReconnect(true);
+      }
+    });
+  }, []);
+
+  const reconnectSilently = useCallback(async () => {
+    const preferred = preferredTransportRef.current;
+    if (!preferred || reconnectInFlightRef.current || isBusy) return;
+
+    reconnectInFlightRef.current = true;
+    try {
+      const currentTransport = activeTransportRef.current;
+      if (currentTransport) {
+        try {
+          await withTimeout(
+            new Str(currentTransport).getAppConfiguration(),
+            CONNECT_TIMEOUT_MS,
+            'Ledger heartbeat timed out'
+          );
+          setNeedsReconnect(false);
+          return;
+        } catch {
+          activeTransportRef.current = null;
+          setTransport(null);
+          setTransportType(null);
+          setConnectionStatus('disconnected');
+          try {
+            await currentTransport.close();
+          } catch {
+            // A failed heartbeat may already have closed the device handle.
+          }
+        }
+      }
+
+      const candidates =
+        preferred.type === 'webhid'
+          ? [
+              { type: 'webhid' as const, open: () => TransportWebHID.openConnected() },
+              { type: 'webusb' as const, open: () => TransportWebUSB.openConnected() },
+            ]
+          : [
+              { type: 'webusb' as const, open: () => TransportWebUSB.openConnected() },
+              { type: 'webhid' as const, open: () => TransportWebHID.openConnected() },
+            ];
+      for (const candidate of candidates) {
+        let reopened: LedgerTransport | null = null;
+        try {
+          reopened = await candidate.open();
+          if (!reopened) continue;
+          await withTimeout(
+            new Str(reopened).getPublicKey(preferred.path, false),
+            CONNECT_TIMEOUT_MS,
+            'Ledger heartbeat timed out'
+          );
+          activeTransportRef.current = reopened;
+          preferredTransportRef.current = { ...preferred, type: candidate.type };
+          setTransport(reopened);
+          setTransportType(candidate.type);
+          setConnectionStatus('connected');
+          setNeedsReconnect(false);
+          setError(null);
+          listenForDisconnect(reopened);
+          return;
+        } catch {
+          if (reopened) {
+            try {
+              await reopened.close();
+            } catch {
+              // A failed heartbeat may already have closed the device handle.
+            }
+          }
+        }
+      }
+      setNeedsReconnect(true);
+    } catch {
+      setNeedsReconnect(true);
+    } finally {
+      reconnectInFlightRef.current = false;
+    }
+  }, [isBusy, listenForDisconnect]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void reconnectSilently();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [reconnectSilently]);
 
   const createTransport = useCallback(async (preferred?: 'webhid' | 'webusb') => {
     // Interactive device prompt: WebUSB/HID will show browser picker
@@ -209,35 +345,36 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
       setIsBusy(true);
       setError(null);
       setWarning(null);
+      setNeedsReconnect(false);
       setDevicePrompt('Please connect your Ledger, unlock it, and open the Stellar app.');
       setConnectionStatus('connecting');
 
+      let openedTransport: LedgerTransport | null = null;
       try {
         const { t, type } = await withTimeout(
           createTransport(opts?.transport),
           CONNECT_TIMEOUT_MS,
           'Device connection timed out. Please unlock your Ledger and open the Stellar app.'
         );
+        openedTransport = t;
 
-        // Interactive device prompt: Ledger will show address confirmation
-        setDevicePrompt('Please confirm the address on your Ledger device.');
+        setDevicePrompt('Reading your Stellar account from the Ledger device.');
         const app = new Str(t);
         // Str.getPublicKey(path) returns { publicKey, rawPublicKey }
         const result = await withTimeout(
-          app.getPublicKey(path),
+          app.getPublicKey(path, false),
           CONNECT_TIMEOUT_MS,
           'Device did not respond. Please keep the Stellar app open.'
         );
 
         // Normalize response shape across versions
-        const addr: string | null =
-          (result as unknown as { publicKey?: string; address?: string })?.publicKey ??
-          (result as unknown as { address?: string })?.address ?? null;
-        // For Stellar, address is G... string; publicKey is ed25519 32 bytes hex
-        const gAddress = addr ?? (typeof result === 'string' ? result : null);
+        const gAddress = normalizePublicKey(result);
 
         transportRef.current = t as TransportWebHID | TransportWebUSB;
         setTransport(t as TransportWebHID | TransportWebUSB);
+        activeTransportRef.current = t;
+        preferredTransportRef.current = { type, path };
+        setTransport(t);
         setTransportType(type);
         setAddress(gAddress);
         setPublicKey(gAddress);
@@ -257,10 +394,19 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
           setError('Device disconnected. Please reconnect your Ledger.');
           setDevicePrompt(null);
         });
+        listenForDisconnect(t);
       } catch (err) {
+        if (openedTransport) {
+          try {
+            await openedTransport.close();
+          } catch {
+            // The browser may already have closed the transport after the failure.
+          }
+        }
         const mapped = mapLedgerError(err);
         setError(mapped);
         setConnectionStatus('disconnected');
+        setNeedsReconnect(Boolean(preferredTransportRef.current));
         setDevicePrompt(null);
         console.error('[HardwareWallet] connect failed', err);
       } finally {
@@ -268,15 +414,18 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
         if (!isSupported) setDevicePrompt(null);
       }
     },
-    [createTransport, derivationPath, isSupported]
+    [createTransport, derivationPath, isSupported, listenForDisconnect]
   );
 
   const disconnect = useCallback(async () => {
     if (!transport) return;
+    manualDisconnectRef.current = true;
     setIsBusy(true);
     try {
       await transport.close();
       transportRef.current = null;
+      activeTransportRef.current = null;
+      preferredTransportRef.current = null;
       setTransport(null);
       setTransportType(null);
       setAddress(null);
@@ -285,14 +434,21 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
       setConnectionStatus('disconnected');
       setDevicePrompt(null);
       setWarning(null);
+      setNeedsReconnect(false);
     } catch (err) {
       const mapped = mapLedgerError(err);
       setError(mapped);
       console.error('[HardwareWallet] disconnect failed', err);
     } finally {
+      manualDisconnectRef.current = false;
       setIsBusy(false);
     }
   }, [transport]);
+
+  const reconnect = useCallback(
+    () => connect({ transport: preferredTransportRef.current?.type ?? undefined }),
+    [connect]
+  );
 
   const discoverAccounts = useCallback(
     async (count = 5): Promise<DerivedAccount[]> => {
@@ -304,7 +460,7 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
       setError(null);
       setDevicePrompt('Discovering accounts — please keep the Stellar app open.');
       try {
-        const app = new Str(transport as unknown as TransportWebHID);
+        const app = new Str(transport);
         const found: DerivedAccount[] = [];
         for (let i = 0; i < count; i++) {
           const path = getStellarDerivationPath(i);
@@ -314,7 +470,8 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
               15000,
               `Timeout discovering account ${i}`
             );
-            const addr = (res as { publicKey?: string })?.publicKey ?? String(res);
+            const addr = normalizePublicKey(res);
+            if (!addr) break;
             found.push({ path: `m/${path}`, address: addr, publicKey: addr });
             // Small delay to avoid flooding device
             await new Promise((r) => setTimeout(r, 150));
@@ -395,13 +552,14 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
         const signatureBase = tx.signatureBase();
         const result = await withTimeout(
           app.signTransaction(path, signatureBase),
+        const app = new Str(transport);
+        // Str.signTransaction(path, signatureBase) — signatureBase is base64 XDR
+        const result = await withTimeout(
+          app.signTransaction(path, Buffer.from(xdr, 'base64')),
           SIGN_TIMEOUT_MS,
           'Signing timed out. Please confirm on the device within 60 seconds.'
         );
-        const signature: string | null =
-          (result as unknown as { signature?: string })?.signature ??
-          (typeof result === 'string' ? result : null) ??
-          null;
+        const signature = normalizeSignature(result);
 
         setConnectionStatus('connected');
         setDevicePrompt(null);
@@ -439,14 +597,13 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
         // Hash message with WebCrypto (SHA-256) and sign as transaction-like payload
         const hashBuffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(message));
         const hashBase64 = btoa(String.fromCharCode(...new Uint8Array(hashBuffer)));
-        const app = new Str(transport as unknown as TransportWebHID);
+        const app = new Str(transport);
         const result = await withTimeout(
-          // @ts-expect-error
-          app.signTransaction(normalizePath(derivationPath), hashBase64),
+          app.signTransaction(normalizePath(derivationPath), Buffer.from(hashBuffer)),
           SIGN_TIMEOUT_MS,
           'Signing timed out.'
         );
-        const sig = (result as unknown as { signature?: string })?.signature ?? null;
+        const sig = normalizeSignature(result);
         if (sig) return sig;
         setError('Hardware wallet did not return a signature.');
         return null;
@@ -477,7 +634,9 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
     warning,
     devicePrompt,
     isAwaitingConfirmation,
+    needsReconnect,
     connect,
+    reconnect,
     disconnect,
     signPersonalMessage,
     signTransaction,

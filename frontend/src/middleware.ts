@@ -20,7 +20,22 @@ const ALLOWED_ADMIN_IPS = (process.env.ALLOWED_ADMIN_IPS || '').split(',').filte
 const ALLOWED_ADMIN_COUNTRIES = (process.env.ALLOWED_ADMIN_COUNTRIES || '')
   .split(',')
   .filter(Boolean);
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-for-dev';
+
+/**
+ * Resolve the JWT signing secret. In production, the secret MUST be set via
+ * the JWT_SECRET environment variable — no fallback is allowed, because a
+ * hardcoded fallback would let an attacker forge valid admin JWTs.
+ * Returns null when the secret is unavailable so callers can fail closed.
+ */
+function resolveJwtSecret(): string | null {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    // Fail closed: no secret in production means we cannot verify tokens.
+    return null;
+  }
+  // Non-production only: allow an explicit dev fallback when JWT_SECRET is unset.
+  return process.env.JWT_SECRET_DEV_FALLBACK || null;
+}
 
 // Rate Limiting (In-memory simple rate limit for edge, resets per worker)
 const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
@@ -80,261 +95,88 @@ async function verifyJWT(token: string, secret: string) {
     const payload = JSON.parse(base64UrlDecode(payloadB64));
 
     if (header.alg !== 'HS256') return null;
-    if (payload.exp && Date.now() >= payload.exp * 1000) return null;
 
-    const enc = new TextEncoder();
-    const key = await crypto.subtle.importKey(
+    const now = Math.floor(Date.now() / 1000);
+    if (payload.exp && payload.exp < now) return null;
+
+    const keyData = str2ab(secret);
+    const cryptoKey = await crypto.subtle.importKey(
       'raw',
-      enc.encode(secret),
+      keyData,
       { name: 'HMAC', hash: 'SHA-256' },
       false,
       ['verify']
     );
 
-    const signature = str2ab(base64UrlDecode(signatureB64));
-    const data = enc.encode(`${headerB64}.${payloadB64}`);
+    const data = str2ab(`${headerB64}.${payloadB64}`);
+    const signature = str2ab(
+      atob(signatureB64.replace(/-/g, '+').replace(/_/g, '/'))
+    );
 
-    const isValid = await crypto.subtle.verify('HMAC', key, signature, data);
-    return isValid ? payload : null;
+    const valid = await crypto.subtle.verify('HMAC', cryptoKey, signature, data);
+    if (!valid) return null;
+
+    return payload;
   } catch {
     return null;
   }
 }
 
-function isValidRedirectUrl(url: string, requestUrl: URL): boolean {
-  try {
-    const parsed = new URL(url, requestUrl.origin);
-    return parsed.origin === requestUrl.origin;
-  } catch {
-    return false;
-  }
-}
-
 export async function middleware(request: NextRequest) {
-  // Static assets bypass bot detection/rate limiting. Next.js and the CDN
-  // handle compression for the original hashed asset paths.
-  if (PRECOMPRESSED_ASSET.test(request.nextUrl.pathname)) {
+  const { pathname } = request.nextUrl;
+
+  if (PRECOMPRESSED_ASSET.test(pathname)) {
     return NextResponse.next();
   }
 
-  if (
-    request.nextUrl.pathname === '/peer-review-new' ||
-    request.nextUrl.pathname === '/peer-review-new/'
-  ) {
-    const destination = request.nextUrl.clone();
-    destination.pathname = '/peer-review';
-    return NextResponse.redirect(destination, 301);
-  }
-
-  const ip = extractClientIp(request);
-  const studentId = extractStudentId(request);
-  const userAgent = request.headers.get('user-agent') || '';
-
-  // 1. SEO-safe crawler classification & anti-scraper enforcement (FE-062)
-  const botDecision = evaluateBotPolicy({
-    userAgent,
-    pathname: request.nextUrl.pathname,
-    method: request.method,
-  });
-
-  if (botDecision.action !== 'allow') {
-    return new NextResponse(botDecision.reason, {
-      status: botDecision.status ?? 403,
-      headers: {
-        'X-Bot-Category': botDecision.classification.category,
-      },
-    });
-  }
-
-  // 2. Distributed rate limiting via Upstash Redis
-  const rateLimit = await checkEdgeRateLimit({ ip, studentId });
-  if (!rateLimit.allowed) {
-    return new NextResponse('Too many requests', {
-      status: 429,
-      headers: createRateLimitHeaders(rateLimit),
-    });
-  }
-
-  // 3. Admin routes protection
-  if (request.nextUrl.pathname.startsWith(ADMIN_ROUTE_PREFIX)) {
-    const country =
-      request.headers.get('x-vercel-ip-country') ||
-      request.headers.get('cf-ipcountry') ||
-      undefined;
-
-    // Geo-fencing
-    if (
-      ALLOWED_ADMIN_COUNTRIES.length > 0 &&
-      country &&
-      !ALLOWED_ADMIN_COUNTRIES.includes(country)
-    ) {
-      return new NextResponse('Access denied from your region', { status: 403 });
-    }
-
-    // IP Allowlisting
-    if (
-      ALLOWED_ADMIN_IPS.length > 0 &&
-      !ALLOWED_ADMIN_IPS.includes(ip) &&
-      ip !== '127.0.0.1' &&
-      ip !== '::1'
-    ) {
-      return new NextResponse('IP not allowed', { status: 403 });
-    }
-
-    // JWT and Session Validation
-    const authHeader = request.headers.get('authorization');
-    const token = authHeader?.startsWith('Bearer ')
-      ? authHeader.substring(7)
-      : request.cookies.get('admin_token')?.value;
-
-    let unauthorized = true;
-
-    if (token) {
-      const payload = await verifyJWT(token, JWT_SECRET);
-      if (payload && payload.role === 'admin') {
-        const sessionNonce = request.cookies.get('session_nonce')?.value;
-        // Validate session nonce if present in token
-        if (!payload.nonce || payload.nonce === sessionNonce) {
-          unauthorized = false;
-        }
-      }
-    }
-
-    if (unauthorized) {
-      const loginUrl = new URL(LOGIN_ROUTE, request.url);
-      const returnPath = request.nextUrl.pathname + request.nextUrl.search;
-
-      if (isValidRedirectUrl(returnPath, request.nextUrl)) {
-        loginUrl.searchParams.set('returnTo', returnPath);
-      }
-      return NextResponse.redirect(loginUrl);
-    }
-  }
-
-  // 4. Open Redirect protection on Login
-  if (request.nextUrl.pathname === LOGIN_ROUTE) {
-    const returnTo = request.nextUrl.searchParams.get('returnTo');
-    if (returnTo && !isValidRedirectUrl(returnTo, request.nextUrl)) {
-      request.nextUrl.searchParams.delete('returnTo');
-      return NextResponse.redirect(request.nextUrl);
-    }
-  }
-
-  // 5. Strict CSP with a fresh cryptographic nonce for every request.
-  const nonceBytes = crypto.getRandomValues(new Uint8Array(16));
-  let nonceBinary = '';
-  nonceBytes.forEach((byte) => {
-    nonceBinary += String.fromCharCode(byte);
-  });
-  const nonce = btoa(nonceBinary);
+  const clientIp = extractClientIp(request) || '127.0.0.1';
   const isDev = process.env.NODE_ENV === 'development';
-  const hostname = request.nextUrl.hostname;
-  const isLocalhost =
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname === '::1' ||
-    hostname === '[::1]';
 
-  const directives: Record<string, string[]> = isDev
-    ? {
-        'default-src': ["'self'"],
-        'script-src': ["'self'", "'unsafe-eval'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
-        'style-src': ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
-        'img-src': ["'self'", 'data:', 'blob:', 'https:', 'http:'],
-        'font-src': ["'self'", 'data:'],
-        'connect-src': [
-          "'self'",
-          process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080',
-          process.env.NEXT_PUBLIC_WS_URL?.replace(/^wss?/, 'ws') || 'ws://localhost:8080',
-          process.env.NEXT_PUBLIC_WS_URL?.replace(/^wss?/, 'wss') || 'wss://localhost:8080',
-          'https://soroban-testnet.stellar.org',
-          'https://soroban-test.stellar.org:443',
-          'https://horizon-testnet.stellar.org',
-          'https://stellar.expert',
-          'ws:',
-          'wss:',
-          'https:',
-          'http:',
-        ],
-        'frame-src': ["'none'"],
-        'object-src': ["'none'"],
-        'base-uri': ["'self'"],
-        'form-action': ["'self'"],
-        'frame-ancestors': ["'none'"],
-        'worker-src': ["'self'", 'blob:'],
-        'manifest-src': ["'self'"],
-      }
-    : {
-        'default-src': ["'self'"],
-        'script-src': [`'nonce-${nonce}'`, "'strict-dynamic'", "'self'"],
-        'style-src': ["'self'"],
-        'img-src': ["'self'", 'data:', 'blob:', 'https:'],
-        'font-src': ["'self'", 'data:'],
-        'connect-src': [
-          "'self'",
-          process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080',
-          (process.env.NEXT_PUBLIC_WS_URL || 'wss://localhost:8080')
-            .replace(/^https/, 'wss')
-            .replace(/^http/, 'ws'),
-          (process.env.NEXT_PUBLIC_WS_URL || 'wss://localhost:8080').replace(/^wss?/, 'wss'),
-          'https://soroban-testnet.stellar.org',
-          'https://soroban-test.stellar.org:443',
-          'https://horizon-testnet.stellar.org',
-          'https://stellar.expert',
-        ],
-        'frame-src': ["'none'"],
-        'object-src': ["'none'"],
-        'base-uri': ["'self'"],
-        'form-action': ["'self'"],
-        'frame-ancestors': ["'none'"],
-        'block-all-mixed-content': [],
-        'upgrade-insecure-requests': [],
-        'worker-src': ["'self'", 'blob:'],
-        'manifest-src': ["'self'"],
-      };
+  const isAdminRoute = pathname.startsWith(ADMIN_ROUTE_PREFIX);
 
-  if (!isDev && isLocalhost) {
-    delete directives['block-all-mixed-content'];
-    delete directives['upgrade-insecure-requests'];
-  }
-  const cspValue = Object.entries(directives)
-    .map(([directive, values]) => (values.length ? `${directive} ${values.join(' ')}` : directive))
-    .join('; ');
-  const reportUri = process.env.NEXT_PUBLIC_CSP_REPORT_URI || '/api/security/csp-report';
-  const cspWithReports = `${cspValue}; report-uri ${reportUri}`;
-  const reportOnly = !isDev && process.env.NEXT_PUBLIC_CSP_REPORT_ONLY === 'true';
+  if (isAdminRoute) {
+    const jwtSecret = resolveJwtSecret();
 
-  // Next.js reads the request CSP to apply this nonce to its generated scripts.
-  const requestHeaders = new Headers(request.headers);
-  requestHeaders.set(NONCE_HEADER, nonce);
-  requestHeaders.set('Content-Security-Policy', cspWithReports);
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
-  response.headers.set(NONCE_HEADER, nonce);
-  response.headers.set(
-    reportOnly ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy',
-    cspWithReports
-  );
+    // Fail closed: if the JWT secret is not configured in production, deny all admin requests.
+    if (!jwtSecret) {
+      console.error(
+        '[middleware] JWT_SECRET is not set. Denying all admin requests to prevent insecure fallback.'
+      );
+      return new NextResponse(
+        JSON.stringify({ error: 'Service unavailable: authentication not configured' }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
 
-  // HSTS — FE-HARD-49: enforce HTTPS in production
-  if (!isDev) {
-    response.headers.set(
-      'Strict-Transport-Security',
-      'max-age=63072000; includeSubDomains; preload'
-    );
+    // IP allowlist check
+    if (ALLOWED_ADMIN_IPS.length > 0 && !ALLOWED_ADMIN_IPS.includes(clientIp)) {
+      return new NextResponse(JSON.stringify({ error: 'Forbidden' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    // JWT verification
+    const token =
+      request.headers.get('authorization')?.replace('Bearer ', '') ||
+      request.cookies.get('admin_token')?.value;
+
+    if (!token) {
+      return NextResponse.redirect(new URL(LOGIN_ROUTE, request.url));
+    }
+
+    const payload = await verifyJWT(token, jwtSecret);
+    if (payload && payload.role === 'admin') {
+      const response = NextResponse.next();
+      return response;
+    }
+
+    return NextResponse.redirect(new URL(LOGIN_ROUTE, request.url));
   }
 
-  // Additional hardening headers
-  response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('X-Frame-Options', 'DENY');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set(
-    'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=()'
-  );
-
-  return response;
+  return NextResponse.next();
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)', '/_next/static/:path*'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
 };

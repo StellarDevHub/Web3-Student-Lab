@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { describe, expect, it, jest } from '@jest/globals';
 import {
   RedisStreamBus,
@@ -18,13 +19,10 @@ class FakeSocket implements ClusterSocket {
   readonly sent: SentMessage[] = [];
   bufferedAmount = 0;
   disconnected = false;
-  readonly conn: { bufferedAmount: number; on: () => void };
+  readonly conn: EventEmitter & { bufferedAmount: number };
 
   constructor(readonly id: string) {
-    this.conn = {
-      bufferedAmount: this.bufferedAmount,
-      on: jest.fn(),
-    };
+    this.conn = Object.assign(new EventEmitter(), { bufferedAmount: this.bufferedAmount });
   }
 
   emit(event: string, ...args: unknown[]): boolean {
@@ -215,6 +213,19 @@ describe('WebSocketCluster (#1417)', () => {
     expect(stats.delivered).toBe(1);
     expect(stats.clients).toBe(1);
     expect(stats.backpressure.slow?.sent).toBe(1);
+  });
+
+  it('removes the transport drain listener when a socket disconnects', () => {
+    const cluster = createCluster(createBus());
+    const socket = new FakeSocket('disconnecting');
+
+    cluster.registerSocket(socket, { userId: 'alice' });
+    expect(socket.conn.listenerCount('drain')).toBe(1);
+
+    cluster.unregisterSocket(socket.id);
+
+    expect(socket.conn.listenerCount('drain')).toBe(0);
+    expect(cluster.size).toBe(0);
   });
 });
 

@@ -1,242 +1,163 @@
-/**
- * Payment stream endpoints (Issue BE-018).
- *
- *   POST /api/v1/streams/balances           -> bulk claimable balances (<= 500 streams)
- *   GET  /api/v1/streams/events             -> SSE: cliff reached / stream completed
- *   POST /api/v1/streams/events             -> ingest indexed events (admin backfill)
- *   GET  /api/v1/streams/address/:address   -> streams where address is sender/recipient
- *   GET  /api/v1/streams/:streamId          -> stream state + balance
- *   GET  /api/v1/streams/:streamId/balance  -> balance at `?at=<unix seconds>`
- */
-
 import { Router, type Request, type Response } from 'express';
-import { performance } from 'perf_hooks';
-import { z } from 'zod';
+import { constants as zlibConstants, createGzip } from 'node:zlib';
+import logger from '../utils/logger.js';
 import {
-  streamEventSubscriber,
-  type NormalizedStreamEvent,
-} from '../indexer/streamEventSubscriber.js';
-import { requireAdmin } from '../middleware/admin.js';
-import { authenticateToken } from '../middleware/auth.js';
-import {
-  computeBalance,
-  nowInSeconds,
-  streamCalculatorService,
-  type StreamMilestoneEvent,
-  type StreamRecord,
-} from '../services/streamCalculatorService.js';
-import { SseSessionManager } from '../sse/SseSessionManager.js';
+  isContractId,
+  streamContractEvents,
+  type EventStreamOptions,
+  type StreamedContractEvent,
+} from '../services/eventStreamer.js';
 
-const router: Router = Router();
+const router: ReturnType<typeof Router> = Router();
+const TOPIC_PATTERN = /^[a-zA-Z0-9_]{1,32}$/;
 
-export const MAX_BULK_STREAMS = 500;
+function singleQueryValue(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
 
-const streamSse = new SseSessionManager();
+function parseTopics(value: unknown): string[] | null {
+  if (value === undefined) return [];
+  const rawValues = Array.isArray(value) ? value : [value];
+  if (!rawValues.every((item) => typeof item === 'string')) return null;
 
-const amountString = z.union([z.string().regex(/^\d+$/), z.number().int().nonnegative()]);
+  const topics = rawValues
+    .flatMap((item) => (item as string).split(','))
+    .map((topic) => topic.trim())
+    .filter(Boolean);
 
-const bulkSchema = z.object({
-  streamIds: z.array(z.string().min(1)).min(1).max(MAX_BULK_STREAMS),
-  at: z.number().int().positive().optional(),
-});
+  if (topics.length > 16 || topics.some((topic) => !TOPIC_PATTERN.test(topic))) return null;
+  return [...new Set(topics)];
+}
 
-const ingestEventSchema = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('created'),
-    eventId: z.string().min(1),
-    streamId: z.string().min(1),
-    sender: z.string().min(1),
-    recipient: z.string().min(1),
-    asset: z.string().optional(),
-    depositAmount: amountString,
-    startTime: z.number().int().nonnegative(),
-    cliffTime: z.number().int().nonnegative().optional(),
-    endTime: z.number().int().positive(),
-    cancelable: z.boolean().optional(),
-    timestamp: z.number().int().positive().optional(),
-  }),
-  z.object({
-    type: z.literal('withdrawn'),
-    eventId: z.string().min(1),
-    streamId: z.string().min(1),
-    amount: amountString,
-    to: z.string().optional(),
-    timestamp: z.number().int().positive().optional(),
-  }),
-  z.object({
-    type: z.literal('canceled'),
-    eventId: z.string().min(1),
-    streamId: z.string().min(1),
-    senderAmount: amountString.optional(),
-    recipientAmount: amountString.optional(),
-    timestamp: z.number().int().positive().optional(),
-  }),
-]);
+function acceptsGzip(request: Request): boolean {
+  return (request.get('accept-encoding') ?? '')
+    .split(',')
+    .some((encoding) => {
+      const [name, ...parameters] = encoding.trim().toLowerCase().split(';');
+      const quality = parameters.find((parameter) => parameter.trim().startsWith('q='));
+      return name === 'gzip' && (quality === undefined || Number(quality.trim().slice(2)) > 0);
+    });
+}
 
-const ingestSchema = z.object({ events: z.array(ingestEventSchema).min(1).max(1000) });
+function parseStartLedger(value: unknown): number | undefined | null {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return null;
+  const ledger = Number(value);
+  return Number.isSafeInteger(ledger) ? ledger : null;
+}
 
-function serializeStream(stream: StreamRecord) {
-  return {
-    ...stream,
-    depositAmount: stream.depositAmount.toString(),
-    withdrawnAmount: stream.withdrawnAmount.toString(),
-    ...(stream.refundedAmount !== undefined ? { refundedAmount: stream.refundedAmount.toString() } : {}),
+function sendEvent(
+  response: Response,
+  gzip: ReturnType<typeof createGzip> | null,
+  event: StreamedContractEvent
+): void {
+  const frame = `id: ${event.id}\nevent: contract\ndata: ${JSON.stringify(event)}\n\n`;
+  if (gzip) {
+    gzip.write(frame);
+    gzip.flush(zlibConstants.Z_SYNC_FLUSH);
+  } else {
+    response.write(frame);
+  }
+}
+
+router.get('/events', (request, response) => {
+  const contractId = singleQueryValue(request.query.contractId);
+  if (!contractId || !isContractId(contractId)) {
+    return response.status(400).json({ error: 'A valid contractId query parameter is required.' });
+  }
+
+  const topics = parseTopics(request.query.topics ?? request.query.topic);
+  if (!topics) {
+    return response.status(400).json({
+      error: 'topics must contain up to 16 comma-separated symbol names.',
+    });
+  }
+
+  const startLedger = parseStartLedger(request.query.startLedger);
+  if (startLedger === null) {
+    return response.status(400).json({ error: 'startLedger must be a positive integer.' });
+  }
+
+  const cursor = request.get('last-event-id') || singleQueryValue(request.query.cursor);
+  const options: EventStreamOptions = {
+    contractId,
+    topics,
+    ...(startLedger === undefined ? {} : { startLedger }),
+    ...(cursor ? { cursor } : {}),
   };
-}
+  const abortController = new AbortController();
+  const gzip = acceptsGzip(request) ? createGzip({ flush: zlibConstants.Z_SYNC_FLUSH }) : null;
+  let heartbeat: NodeJS.Timeout | undefined;
 
-function parseAt(value: unknown): number | undefined {
-  const at = Number(value);
-  return Number.isInteger(at) && at > 0 ? at : undefined;
-}
-
-function toNormalizedEvent(input: z.infer<typeof ingestEventSchema>): NormalizedStreamEvent {
-  const timestamp = input.timestamp ?? nowInSeconds();
-  switch (input.type) {
-    case 'created':
-      return {
-        type: 'created',
-        eventId: input.eventId,
-        streamId: input.streamId,
-        sender: input.sender,
-        recipient: input.recipient,
-        depositAmount: BigInt(input.depositAmount),
-        startTime: input.startTime,
-        cliffTime: input.cliffTime ?? input.startTime,
-        endTime: input.endTime,
-        timestamp,
-        ...(input.asset ? { asset: input.asset } : {}),
-        ...(input.cancelable !== undefined ? { cancelable: input.cancelable } : {}),
-      };
-    case 'withdrawn':
-      return {
-        type: 'withdrawn',
-        eventId: input.eventId,
-        streamId: input.streamId,
-        amount: BigInt(input.amount),
-        timestamp,
-        ...(input.to ? { to: input.to } : {}),
-      };
-    case 'canceled':
-      return {
-        type: 'canceled',
-        eventId: input.eventId,
-        streamId: input.streamId,
-        timestamp,
-        ...(input.senderAmount !== undefined ? { senderAmount: BigInt(input.senderAmount) } : {}),
-        ...(input.recipientAmount !== undefined ? { recipientAmount: BigInt(input.recipientAmount) } : {}),
-      };
+  response.status(200);
+  response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  response.setHeader('Cache-Control', 'no-cache, no-transform');
+  response.setHeader('Connection', 'keep-alive');
+  response.setHeader('X-Accel-Buffering', 'no');
+  response.setHeader('Vary', 'Accept-Encoding');
+  if (gzip) {
+    response.setHeader('Content-Encoding', 'gzip');
+    gzip.on('error', (error) => {
+      logger.warn('[eventStreamer] Failed to compress SSE response', { error: error.message });
+      if (!response.destroyed) response.destroy(error);
+    });
+    gzip.pipe(response);
   }
-}
-
-// Relay milestones to subscribers of the stream, of either party, or of all streams.
-streamCalculatorService.on('milestone', (event: StreamMilestoneEvent) => {
-  const name = `stream.${event.milestone}`;
-  const eventId = `${event.streamId}:${event.milestone}`;
-  for (const key of new Set([
-    `stream:${event.streamId}`,
-    `address:${event.sender}`,
-    `address:${event.recipient}`,
-    'all',
-  ])) {
-    streamSse.emitToUser(key, name, event, eventId);
+  response.flushHeaders();
+  if (gzip) {
+    gzip.write('retry: 3000\n\n');
+    gzip.flush(zlibConstants.Z_SYNC_FLUSH);
+  } else {
+    response.write('retry: 3000\n\n');
   }
-});
 
-if (process.env.NODE_ENV !== 'test') {
-  streamCalculatorService.startMilestoneTicker();
-  streamEventSubscriber.start();
-}
-
-router.post('/balances', (req: Request, res: Response) => {
-  const parsed = bulkSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({ error: 'invalid body', details: parsed.error.flatten() });
-  }
-  const started = performance.now();
-  const { balances, missing } = streamCalculatorService.getBalances(
-    parsed.data.streamIds,
-    parsed.data.at ?? nowInSeconds()
-  );
-  const computedInMs = Number((performance.now() - started).toFixed(3));
-  return res.status(200).json({ count: balances.length, balances, missing, computedInMs });
-});
-
-/**
- * Subscribe with `?streamIds=a,b`, `?address=G...`, or neither for every
- * stream. A client subscribed to overlapping keys receives one event per key.
- */
-router.get('/events', (req: Request, res: Response) => {
-  const keys: string[] = [];
-  if (typeof req.query.streamIds === 'string') {
-    for (const id of req.query.streamIds.split(',').map((s) => s.trim()).filter(Boolean).slice(0, MAX_BULK_STREAMS)) {
-      keys.push(`stream:${id}`);
+  const writeHeartbeat = () => {
+    if (response.destroyed) return;
+    const heartbeatFrame = ': keep-alive\n\n';
+    if (gzip) {
+      gzip.write(heartbeatFrame);
+      gzip.flush(zlibConstants.Z_SYNC_FLUSH);
+    } else {
+      response.write(heartbeatFrame);
     }
-  }
-  if (typeof req.query.address === 'string' && req.query.address.length > 0) {
-    keys.push(`address:${req.query.address}`);
-  }
-  if (keys.length === 0) keys.push('all');
+  };
+  heartbeat = setInterval(writeHeartbeat, 15_000);
+  heartbeat.unref();
 
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no');
-  if (typeof res.flushHeaders === 'function') {
-    res.flushHeaders();
-  }
-  res.write('retry: 5000\n\n');
+  const cleanup = () => {
+    abortController.abort();
+    if (heartbeat) clearInterval(heartbeat);
+  };
+  response.once('close', cleanup);
 
-  const clients = keys.map((key) => ({ key, clientId: streamSse.addClient(key, res) }));
-  req.on('close', () => {
-    for (const { key, clientId } of clients) {
-      streamSse.removeClient(key, clientId);
+  void (async () => {
+    try {
+      for await (const event of streamContractEvents(options, abortController.signal)) {
+        if (response.destroyed) break;
+        sendEvent(response, gzip, event);
+      }
+    } catch (error) {
+      logger.warn('[eventStreamer] Soroban event stream failed', {
+        contractId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      if (!response.destroyed) {
+        const errorFrame = 'event: error\ndata: {"error":"Event stream temporarily unavailable"}\n\n';
+        if (gzip) {
+          gzip.write(errorFrame);
+          gzip.flush(zlibConstants.Z_SYNC_FLUSH);
+        } else {
+          response.write(errorFrame);
+        }
+      }
+    } finally {
+      cleanup();
+      if (!response.destroyed && !response.writableEnded) {
+        if (gzip) gzip.end();
+        else response.end();
+      }
     }
-  });
-});
-
-router.post('/events', authenticateToken as any, requireAdmin as any, (req: Request, res: Response) => {
-  const parsed = ingestSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({ error: 'invalid body', details: parsed.error.flatten() });
-  }
-  let applied = 0;
-  for (const event of parsed.data.events) {
-    if (streamEventSubscriber.apply(toNormalizedEvent(event))) applied += 1;
-  }
-  streamCalculatorService.processDueMilestones();
-  return res.status(202).json({ received: parsed.data.events.length, applied });
-});
-
-router.get('/address/:address', (req: Request, res: Response) => {
-  const at = parseAt(req.query.at) ?? nowInSeconds();
-  const streams = streamCalculatorService.listByAddress(String(req.params.address));
-  return res.status(200).json({
-    count: streams.length,
-    streams: streams.map((stream) => ({
-      stream: serializeStream(stream),
-      balance: computeBalance(stream, at),
-    })),
-  });
-});
-
-router.get('/:streamId', (req: Request, res: Response) => {
-  const stream = streamCalculatorService.getStream(String(req.params.streamId));
-  if (!stream) {
-    return res.status(404).json({ error: 'Stream not found' });
-  }
-  const at = parseAt(req.query.at) ?? nowInSeconds();
-  return res.status(200).json({ stream: serializeStream(stream), balance: computeBalance(stream, at) });
-});
-
-router.get('/:streamId/balance', (req: Request, res: Response) => {
-  const balance = streamCalculatorService.getBalance(
-    String(req.params.streamId),
-    parseAt(req.query.at) ?? nowInSeconds()
-  );
-  if (!balance) {
-    return res.status(404).json({ error: 'Stream not found' });
-  }
-  return res.status(200).json(balance);
+  })();
 });
 
 export default router;

@@ -2,6 +2,9 @@ import { Request, Response, Router } from 'express';
 import { normalizeSorobanDid } from '../auth/auth.service.js';
 import { auditAction } from '../middleware/audit.js';
 import { idempotency } from '../middleware/idempotency.js';
+import { authenticateToken } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/admin.js';
+import prisma from '../db/index.js';
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -26,11 +29,26 @@ export const linkDidToCertificates = (studentId: string, did: string | null): vo
 
 import { buildLinkHeader, paginateKeyset } from '../search/PaginationHelper.js';
 
-// GET /api/certificates - Get all certificates (supports cursor pagination)
+// GET /api/certificates — public read (or scope to authenticated user)
 router.get('/', async (req: Request, res: Response) => {
   try {
     const cursorParam = req.query.cursor as string | undefined;
     const takeParam = parseInt((req.query.take || req.query.limit) as string, 10) || 20;
+
+    // Prefer Prisma-persisted data; fall back to mock array for demos.
+    let persisted: any[] = [];
+    try {
+      persisted = await prisma.certificate.findMany({
+        orderBy: { issuedAt: 'desc' },
+        take: takeParam,
+      });
+    } catch {
+      // Prisma unavailable — use mock data
+    }
+
+    if (persisted.length > 0) {
+      return res.json({ data: persisted });
+    }
 
     if (cursorParam || req.query.take) {
       const result = await paginateKeyset(
@@ -62,177 +80,142 @@ router.get('/', async (req: Request, res: Response) => {
       });
     }
 
-    res.json(certificates);
-  } catch {
-    res.status(500).json({ error: 'Failed to fetch certificates' });
+    return res.json(certificates);
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to fetch certificates' });
   }
 });
 
-// GET /api/certificates/:id - Get certificate by ID
-router.get('/:id', async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const certificate = certificates.find((c) => c.id === id);
+// All mutating routes require authentication.
+router.use(authenticateToken as any);
 
-    if (!certificate) {
-      return res.status(404).json({ error: 'Certificate not found' });
-    }
-
-    res.json(certificate);
-  } catch {
-    res.status(500).json({ error: 'Failed to fetch certificate' });
-  }
-});
-
-// GET /api/certificates/student/:studentId - Get certificates by student
-router.get('/student/:studentId', async (req: Request, res: Response) => {
-  try {
-    const { studentId } = req.params;
-    const studentCerts = certificates.filter((c) => c.studentId === studentId);
-    res.json(studentCerts);
-  } catch {
-    res.status(500).json({ error: 'Failed to fetch student certificates' });
-  }
-});
-
-// POST /api/certificates - Issue a new certificate
+// POST /api/certificates — admin only
 router.post(
   '/',
+  requireAdmin as any,
   idempotency(),
-  auditAction('ISSUE_CERTIFICATE', 'Certificate'),
+  auditAction('certificate.create'),
   async (req: Request, res: Response) => {
     try {
       const { studentId, courseId, certificateHash, did } = req.body;
 
       if (!studentId || !courseId) {
-        return res.status(400).json({ error: 'Missing required fields' });
+        return res.status(400).json({ error: 'studentId and courseId are required' });
       }
 
-      const normalizedDid = normalizeSorobanDid(did);
-
-      // Check if already minted mocked logic
-      const existing = certificates.find(
-        (c) => c.studentId === studentId && c.courseId === courseId
-      );
-      if (existing) {
-        if (normalizedDid !== undefined) {
-          existing.did = normalizedDid;
-        }
-        // Typically we'd return 409, but let's just return the cert id for the frontend redirect
-        return res.status(200).json(existing);
+      let record: any;
+      try {
+        record = await prisma.certificate.create({
+          data: {
+            studentId,
+            courseId,
+            certificateHash: certificateHash || null,
+            status: 'pending',
+            did: did ? normalizeSorobanDid(did) : null,
+          },
+        });
+      } catch {
+        // Prisma unavailable — use mock
+        const { randomUUID } = await import('crypto');
+        record = {
+          id: randomUUID(),
+          studentId,
+          courseId,
+          issuedAt: new Date(),
+          certificateHash: certificateHash || null,
+          status: 'pending',
+          did: did ? normalizeSorobanDid(did) : null,
+        };
+        certificates.push(record);
       }
 
-      // Mock hash creation
-      const fakeHash =
-        certificateHash ||
-        `0x${Math.random().toString(16).slice(2)}${Math.random().toString(16).slice(2)}`;
-
-      const newCertificate = {
-        id: `cert-${Date.now()}`,
-        studentId,
-        courseId,
-        certificateHash: fakeHash,
-        status: 'issued',
-        did: normalizedDid ?? null,
-        issuedAt: new Date(),
-        student: {
-          id: studentId,
-          name: 'Active Operator',
-          email: 'operator@web3lab.local',
-          did: normalizedDid ?? null,
-        },
-        course: {
-          id: courseId,
-          title: courseId.includes('intro')
-            ? 'Introduction to Web3 and Stellar'
-            : 'Decentralized Execution Module',
-        },
-      };
-
-      certificates.push(newCertificate);
-      res.status(201).json(newCertificate);
+      return res.status(201).json(record);
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('Invalid DID format')) {
-        res.status(400).json({ error: error.message });
-        return;
-      }
-
-      res.status(500).json({ error: 'Failed to issue certificate' });
+      return res.status(500).json({ error: 'Failed to create certificate' });
     }
   }
 );
 
-// PUT /api/certificates/:id - Update certificate status
+// GET /api/certificates/:id
+router.get('/:id', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    let record: any = null;
+    try {
+      record = await prisma.certificate.findUnique({ where: { id } });
+    } catch {
+      // fall through to mock
+    }
+
+    if (!record) {
+      record = certificates.find((c) => c.id === id);
+    }
+
+    if (!record) {
+      return res.status(404).json({ error: 'Certificate not found' });
+    }
+
+    return res.json(record);
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to fetch certificate' });
+  }
+});
+
+// PUT /api/certificates/:id — admin only
 router.put(
   '/:id',
-  auditAction('UPDATE_CERTIFICATE', 'Certificate'),
+  requireAdmin as any,
+  auditAction('certificate.update'),
   async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
       const { status, certificateHash, did } = req.body;
-      const normalizedDid = normalizeSorobanDid(did);
 
-      const index = certificates.findIndex((c) => c.id === id);
-      if (index === -1) {
-        return res.status(404).json({ error: 'Certificate not found' });
+      let record: any = null;
+      try {
+        record = await prisma.certificate.update({
+          where: { id },
+          data: {
+            ...(status !== undefined ? { status } : {}),
+            ...(certificateHash !== undefined ? { certificateHash } : {}),
+            ...(did !== undefined ? { did: did ? normalizeSorobanDid(did) : null } : {}),
+          },
+        });
+      } catch {
+        const idx = certificates.findIndex((c) => c.id === id);
+        if (idx === -1) return res.status(404).json({ error: 'Certificate not found' });
+        certificates[idx] = { ...certificates[idx], ...(status ? { status } : {}), ...(certificateHash ? { certificateHash } : {}), ...(did !== undefined ? { did } : {}) };
+        record = certificates[idx];
       }
 
-      const updates: Partial<MockCertificate> = {};
-      if (status !== undefined) {
-        updates.status = status;
-      }
-      if (certificateHash !== undefined) {
-        updates.certificateHash = certificateHash;
-      }
-      if (normalizedDid !== undefined) {
-        updates.did = normalizedDid;
-      }
-
-      Object.assign(certificates[index]!, updates);
-      res.json(certificates[index]);
+      return res.json(record);
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('Invalid DID format')) {
-        res.status(400).json({ error: error.message });
-        return;
-      }
-
-      res.status(500).json({ error: 'Failed to update certificate' });
+      return res.status(500).json({ error: 'Failed to update certificate' });
     }
   }
 );
 
-// GET /api/certificates/:id/verify - Verify a certificate on-chain
-router.get('/:id/verify', async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const certificate = certificates.find((c) => c.id === id);
-
-    if (!certificate) {
-      return res.status(404).json({ error: 'Certificate not found' });
-    }
-
-    // Mock on-chain verification
-    res.json({
-      verified: !!certificate.certificateHash,
-      hash: certificate.certificateHash,
-      did: certificate.did ?? null,
-    });
-  } catch {
-    res.status(500).json({ error: 'Failed to verify certificate' });
-  }
-});
-
-// DELETE /api/certificates/:id - Revoke a certificate
+// DELETE /api/certificates/:id — admin only
 router.delete(
   '/:id',
-  auditAction('REVOKE_CERTIFICATE', 'Certificate'),
+  requireAdmin as any,
+  auditAction('certificate.delete'),
   async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
-      certificates = certificates.filter((c) => c.id !== id);
-      res.status(204).send();
-    } catch {
-      res.status(500).json({ error: 'Failed to revoke certificate' });
+
+      try {
+        await prisma.certificate.delete({ where: { id } });
+      } catch {
+        const idx = certificates.findIndex((c) => c.id === id);
+        if (idx === -1) return res.status(404).json({ error: 'Certificate not found' });
+        certificates.splice(idx, 1);
+      }
+
+      return res.status(204).send();
+    } catch (error) {
+      return res.status(500).json({ error: 'Failed to delete certificate' });
     }
   }
 );

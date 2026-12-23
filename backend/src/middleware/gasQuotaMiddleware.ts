@@ -45,6 +45,20 @@ redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
 return total
 `;
 
+// Clamp-at-zero refund: only decrement if key exists, never below 0.
+// Accepts the exact quotaKey captured at reservation time to prevent
+// cross-midnight refunds from decrementing a new day's key.
+const REFUND_SCRIPT = `
+local current = tonumber(redis.call('GET', KEYS[1]))
+if current == nil then
+  return 0
+end
+local amount = tonumber(ARGV[1])
+local newVal = math.max(0, current - amount)
+redis.call('SET', KEYS[1], newVal, 'KEEPTTL')
+return newVal
+`;
+
 export class GasQuotaExceededError extends Error {
   constructor(
     public used: number,
@@ -62,6 +76,7 @@ export interface GasQuotaUsage {
   remaining: number;
   quotaUsd: number;
   xlmUsdRate: number;
+  reservationKey?: string;
 }
 
 export async function getGasQuotaUsage(studentId: string): Promise<GasQuotaUsage> {
@@ -72,7 +87,7 @@ export async function getGasQuotaUsage(studentId: string): Promise<GasQuotaUsage
 }
 
 /** Atomically reserve `feeStroops` of today's quota; throws if it doesn't fit. */
-export async function reserveGasQuota(studentId: string, feeStroops: number): Promise<void> {
+export async function reserveGasQuota(studentId: string, feeStroops: number): Promise<string> {
   const limit = dailyQuotaStroops();
   const key = quotaKey(studentId);
   const result = Number(
@@ -82,12 +97,21 @@ export async function reserveGasQuota(studentId: string, feeStroops: number): Pr
     const raw = await getRedisClient().get(key);
     throw new GasQuotaExceededError(raw ? parseInt(raw, 10) : 0, limit, feeStroops);
   }
+  // Return the exact key used so callers can pass it to refundGasQuota for
+  // safe cross-midnight refunds.
+  return key;
 }
 
-/** Return a reservation when the sponsored transaction was never accepted. */
-export async function refundGasQuota(studentId: string, feeStroops: number): Promise<void> {
+/**
+ * Return a reservation when the sponsored transaction was never accepted.
+ * Accepts the exact reservationKey captured during reserveGasQuota to avoid
+ * decrementing a different day's key when a refund crosses midnight.
+ * Uses a Lua script that only decrements if the key still exists and clamps at 0.
+ */
+export async function refundGasQuota(studentId: string, feeStroops: number, reservationKey?: string): Promise<void> {
   try {
-    await getRedisClient().decrby(quotaKey(studentId), feeStroops);
+    const key = reservationKey ?? quotaKey(studentId);
+    await getRedisClient().eval(REFUND_SCRIPT, 1, key, feeStroops);
   } catch (err) {
     logger.warn(`Gas station quota refund failed for ${studentId}:`, err);
   }

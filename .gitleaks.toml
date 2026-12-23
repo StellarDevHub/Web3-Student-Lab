@@ -4,41 +4,21 @@
 [allowlist]
   description = "Known safe patterns that should not trigger secret scanning alerts"
 
-  # Example/placeholder values in .env.example — not real secrets
+  # Exact example values used in checked-in templates and test configurations.
   regexes = [
-    '''CHANGE_THIS_.*''',
+    '''CHANGE_THIS_(PASSWORD|SECRET_KEY)''',
+    '''SXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX''',
+    '''SAB5556L5AN5KSR5WF7UOEFDCIODEWEO7H2UR4S5R62DFTQOGLKOVZDY''',
+    '''SADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQP54X''',
+    '''SCZANGBA5YHTNYVVV4C3OYZ5TKA7M7J333YAG74577B774EAH3WJ64QG''',
+    '''very-long-and-secure-test-secret''',
+    '''this-is-a-very-long-secret-key-that-is-at-least-32-chars''',
+    '''your-secret-key-change-in-production''',
+    '''test-secret-key-that-is-long-enough-for-testing-123456789''',
     '''test-jwt-secret''',
     '''test-github-client-id''',
     '''test-github-client-secret''',
     '''test-github-redirect-uri''',
-  ]
-
-  # Test fixture files and mock values
-  paths = [
-    # Test snapshots and fixtures
-    '''.*__snapshots__/.*''',
-    '''.*__fixtures__/.*''',
-    '''.*test_fixtures/.*''',
-    '''.*\.test\.(ts|tsx|js|jsx|rs)$''',
-    '''.*\.spec\.(ts|tsx|js|jsx|rs)$''',
-
-    # Example env template
-    '''\.env\.example$''',
-
-    # Documentation and policy files
-    '''docs/.*''',
-    '''README\.md$''',
-    '''MVP_READINESS\.md$''',
-    '''INTEGRATION_GUIDE\.md$''',
-
-    # Generated, dependency cache and workflow configs
-    '''\.pnpm-store/.*''',
-    '''\.github/workflows/.*''',
-    '''docker-compose.*\.ya?ml$''',
-    '''scripts/setup\.sh$''',
-    '''backend/coverage/.*''',
-    '''frontend/coverage/.*''',
-    '''backend/dist/.*''',
   ]
 
 [[rules]]

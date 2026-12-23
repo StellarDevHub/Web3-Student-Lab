@@ -18,7 +18,7 @@ const slugify = (value: string): string =>
     .replace(/^-+|-+$/g, '');
 
 /**
- * @route   POST /api/generator/generate
+ * @route   POST /api/v1/generator/generate
  * @desc    Generate a new project idea using AI (with mock data fallback)
  * @access  Public
  */
@@ -187,7 +187,7 @@ router.post('/generate', async (req: Request, res: Response) => {
 });
 
 /**
- * @route   GET /api/generator/mock-ideas
+ * @route   GET /api/v1/generator/mock-ideas
  * @desc    Get all mock project ideas (for frontend development)
  * @access  Public
  */
@@ -196,7 +196,7 @@ router.get('/mock-ideas', (_req: Request, res: Response) => {
 });
 
 /**
- * @route   POST /api/generator/vesting
+ * @route   POST /api/v1/generator/vesting
  * @desc    Create a new vesting schedule
  * @access  Public
  */
@@ -233,7 +233,7 @@ router.post('/vesting', validate(createVestingScheduleSchema), async (req: Reque
 });
 
 /**
- * @route   GET /api/generator/vesting
+ * @route   GET /api/v1/generator/vesting
  * @desc    Get all vesting schedules
  * @access  Public
  */
@@ -250,7 +250,7 @@ router.get('/vesting', async (req: Request, res: Response) => {
 });
 
 /**
- * @route   GET /api/generator/vesting/:projectId
+ * @route   GET /api/v1/generator/vesting/:projectId
  * @desc    Get vesting schedule by project ID
  * @access  Public
  */
@@ -276,7 +276,7 @@ router.get('/vesting/:projectId', async (req: Request, res: Response) => {
 });
 
 /**
- * @route   POST /api/generator/vesting/:projectId/claim
+ * @route   POST /api/v1/generator/vesting/:projectId/claim
  * @desc    Claim vesting tokens (simulated or real-time)
  * @access  Public
  */

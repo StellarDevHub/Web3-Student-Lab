@@ -1,6 +1,7 @@
 
 import type { JobsOptions } from 'bullmq';
 import { Queue } from 'bullmq';
+import { shutdownCoordinator } from '../../utils/shutdown.js';
 import type { StorageGcJobData, StoragePinJobData } from './types.js';
 
 export const STORAGE_PIN_QUEUE_NAME = 'storage-pin-queue';
@@ -53,3 +54,5 @@ export const storageGcQueue = createQueue<StorageGcJobData>(STORAGE_GC_QUEUE_NAM
 export const closeStorageQueues = async (): Promise<void> => {
   await Promise.all([storagePinQueue.close(), storageGcQueue.close()]);
 };
+
+shutdownCoordinator.registerQueue(closeStorageQueues);

@@ -21,6 +21,10 @@ export const NOTIFICATIONS_CHANNEL = 'course_notifications';
 
 /** Max events kept per user for `Last-Event-ID` replay. */
 export const RECENT_EVENTS_PER_USER = 100;
+export const RECENT_USERS_MAX = 1_000;
+export const RECENT_EVENT_BYTES_MAX = 64 * 1024;
+export const RECENT_CACHE_BYTES_MAX = 16 * 1024 * 1024;
+const RECENT_USER_TTL_MS = 60 * 60 * 1000;
 
 interface RecentNotification {
   id: string;
@@ -28,7 +32,17 @@ interface RecentNotification {
   data: string;
 }
 
-const recentByUser = new Map<string, RecentNotification[]>();
+interface StoredRecentNotification extends RecentNotification {
+  sizeBytes: number;
+}
+
+interface RecentUserBuffer {
+  events: StoredRecentNotification[];
+  lastAccessedAt: number;
+}
+
+const recentByUser = new Map<string, RecentUserBuffer>();
+let recentCacheBytes = 0;
 
 let bridgeStarted = false;
 
@@ -36,14 +50,66 @@ let bridgeStarted = false;
  * Remember a delivered notification for `Last-Event-ID` replay. Broadcasts
  * (no userId) are remembered under the `__broadcast__` key.
  */
-function remember(userId: string | undefined, entry: RecentNotification): void {
-  const key = userId ?? '__broadcast__';
-  const list = recentByUser.get(key) ?? [];
-  list.push(entry);
-  while (list.length > RECENT_EVENTS_PER_USER) {
-    list.shift();
+function deleteRecentUser(key: string): void {
+  const buffer = recentByUser.get(key);
+  if (!buffer) return;
+  recentCacheBytes -= buffer.events.reduce((sum, entry) => sum + entry.sizeBytes, 0);
+  recentByUser.delete(key);
+}
+
+function pruneRecentUsers(now: number): void {
+  for (const [key, buffer] of recentByUser) {
+    if (key !== '__broadcast__' && now - buffer.lastAccessedAt > RECENT_USER_TTL_MS) {
+      deleteRecentUser(key);
+    }
   }
-  recentByUser.set(key, list);
+
+  while (recentByUser.size > RECENT_USERS_MAX + (recentByUser.has('__broadcast__') ? 1 : 0)) {
+    const oldestUser = [...recentByUser.keys()].find((key) => key !== '__broadcast__');
+    if (!oldestUser) break;
+    deleteRecentUser(oldestUser);
+  }
+
+  while (recentCacheBytes > RECENT_CACHE_BYTES_MAX) {
+    const oldestBuffer = [...recentByUser.entries()].find(([, buffer]) => buffer.events.length > 0);
+    if (!oldestBuffer) break;
+    const [key, buffer] = oldestBuffer;
+    const removed = buffer.events.shift();
+    if (removed) recentCacheBytes -= removed.sizeBytes;
+    if (buffer.events.length === 0 && key !== '__broadcast__') {
+      recentByUser.delete(key);
+    }
+  }
+}
+
+function remember(userId: string | undefined, entry: RecentNotification): void {
+  const sizeBytes = Buffer.byteLength(entry.data, 'utf8');
+  if (sizeBytes > RECENT_EVENT_BYTES_MAX) return;
+
+  const key = userId ?? '__broadcast__';
+  const now = Date.now();
+  const buffer = recentByUser.get(key) ?? { events: [], lastAccessedAt: now };
+  while (buffer.events.length >= RECENT_EVENTS_PER_USER) {
+    const removed = buffer.events.shift();
+    if (removed) recentCacheBytes -= removed.sizeBytes;
+  }
+  buffer.events.push({ ...entry, sizeBytes });
+  buffer.lastAccessedAt = now;
+  recentCacheBytes += sizeBytes;
+  recentByUser.delete(key);
+  recentByUser.set(key, buffer);
+  pruneRecentUsers(now);
+}
+
+function getRecentEvents(key: string): RecentNotification[] {
+  const now = Date.now();
+  pruneRecentUsers(now);
+  const buffer = recentByUser.get(key);
+  if (!buffer) return [];
+  buffer.lastAccessedAt = now;
+  recentByUser.delete(key);
+  recentByUser.set(key, buffer);
+  return buffer.events;
 }
 
 function parseNotification(raw: string): RecentNotification | null {
@@ -149,8 +215,8 @@ export function replayMissedEvents(
     return;
   }
 
-  const userEntries = recentByUser.get(userId) ?? [];
-  const broadcastEntries = recentByUser.get('__broadcast__') ?? [];
+  const userEntries = getRecentEvents(userId);
+  const broadcastEntries = getRecentEvents('__broadcast__');
   const all = [...broadcastEntries, ...userEntries].sort((a, b) =>
     a.id.localeCompare(b.id)
   );
@@ -177,9 +243,15 @@ function writeEvent(res: Response, entry: RecentNotification): void {
 /** Exposed for tests. */
 export function _clearRecentEvents(): void {
   recentByUser.clear();
+  recentCacheBytes = 0;
 }
 
 /** Exposed for tests. */
 export function _recentCount(userId: string | undefined): number {
-  return (recentByUser.get(userId ?? '__broadcast__') ?? []).length;
+  return getRecentEvents(userId ?? '__broadcast__').length;
+}
+
+/** Exposed for tests. */
+export function _recentUserCount(): number {
+  return recentByUser.size - (recentByUser.has('__broadcast__') ? 1 : 0);
 }
