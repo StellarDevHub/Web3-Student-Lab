@@ -1,5 +1,6 @@
 import type { JobsOptions } from 'bullmq';
 import { Queue } from 'bullmq';
+import { shutdownCoordinator } from '../../utils/shutdown.js';
 import type { WebhookDeliveryJobData } from './types.js';
 
 export const WEBHOOK_DELIVERY_QUEUE_NAME = 'webhook-delivery-queue';
@@ -95,4 +96,8 @@ export const webhookDeliveryQueue = createQueue(WEBHOOK_DELIVERY_QUEUE_NAME, cre
 export const webhookDeadLetterQueue = createQueue(WEBHOOK_DEAD_LETTER_QUEUE_NAME, {
   removeOnComplete: true,
   removeOnFail: false,
+});
+
+shutdownCoordinator.registerQueue(async () => {
+  await Promise.all([webhookDeliveryQueue.close(), webhookDeadLetterQueue.close()]);
 });

@@ -1,4 +1,5 @@
 import logger from '../utils/logger.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 import {
   RedisStreamBus,
   type RedisStreamBusOptions,
@@ -91,6 +92,7 @@ export class WebSocketCluster {
     this.highWaterMark = options.highWaterMark ?? DEFAULT_HIGH_WATER_MARK;
     this.maxQueueSize = options.maxQueueSize ?? DEFAULT_MAX_QUEUE_SIZE;
     this.broadcastChannels = new Set(options.broadcastChannels ?? DEFAULT_BROADCAST_CHANNELS);
+    shutdownCoordinator.registerWorker(() => this.stop());
   }
 
   get id(): string {
