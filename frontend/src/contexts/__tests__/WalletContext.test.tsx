@@ -30,6 +30,7 @@ import {
 // Track the live address/network the mock extension exposes.
 let _mockAddress: string | null = 'GABC1';
 let _mockNetwork: string = 'TESTNET';
+const _mockSendTransaction = vi.fn();
 
 vi.mock('@stellar/freighter-api', () => ({
   isConnected: vi.fn().mockResolvedValue({ isConnected: true }),
@@ -45,7 +46,7 @@ vi.mock('@stellar/freighter-api', () => ({
 }));
 
 vi.mock('@xstate/react', () => ({
-  useMachine: vi.fn(() => [{ value: 'idle', context: {} }, vi.fn()]),
+  useMachine: vi.fn(() => [{ value: 'idle', context: {} }, _mockSendTransaction]),
 }));
 
 vi.mock('@/lib/api', () => ({
@@ -59,12 +60,13 @@ vi.mock('@/lib/api', () => ({
 // Minimal consumer component that surfaces wallet state via data-testid
 // ---------------------------------------------------------------------------
 function WalletConsumer() {
-  const { publicKey, activeWallet, walletNetwork } = useWallet();
+  const { publicKey, activeWallet, walletNetwork, isWalletReconnecting } = useWallet();
   return (
     <div>
       <span data-testid="pk">{publicKey ?? 'null'}</span>
       <span data-testid="wallet">{activeWallet ?? 'null'}</span>
       <span data-testid="network">{walletNetwork ?? 'null'}</span>
+      <span data-testid="reconnecting">{String(isWalletReconnecting)}</span>
     </div>
   );
 }
@@ -75,6 +77,7 @@ function WalletConsumer() {
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   _mockAddress = 'GABC1';
   _mockNetwork = 'TESTNET';
 
@@ -106,6 +109,7 @@ afterEach(() => {
   // @ts-ignore
   delete window.freighterApi;
   delete window.walletConnect;
+  delete window.xBull;
 });
 
 describe('WalletConnect adapter', () => {
@@ -140,11 +144,13 @@ function renderWallet() {
 }
 
 /** Seed a persisted Freighter session in storage. */
-function seedSession(pk: string, network = 'TESTNET', sessionPk?: string) {
-  localStorage.setItem(
-    'stellar_wallet',
-    JSON.stringify({ wallet: 'Freighter', pk, network })
-  );
+function seedSession(
+  pk: string,
+  network = 'TESTNET',
+  sessionPk?: string,
+  walletName = 'Freighter'
+) {
+  localStorage.setItem('stellar_wallet', JSON.stringify({ wallet: walletName, pk, network }));
   sessionStorage.setItem(SESSION_PK_KEY, sessionPk ?? pk);
 }
 
@@ -256,8 +262,10 @@ describe('FE-HARD-12 – Watchdog', () => {
 
     // Simulate user switching accounts inside the extension
     _mockAddress = 'GABC_ROTATED';
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
 
-    // Watchdog fires every 3 s; wait up to 6 s for it to pick up the change
     await waitFor(
       () => {
         expect(getByTestId('pk').textContent).toBe('GABC_ROTATED');
@@ -266,7 +274,7 @@ describe('FE-HARD-12 – Watchdog', () => {
     );
 
     expect(sessionStorage.getItem(SESSION_PK_KEY)).toBe('GABC_ROTATED');
-  });
+  }, 8_000);
 
   it('7. watchdog detects network change and updates walletNetwork', async () => {
     seedSession('GABC1', 'TESTNET');
@@ -279,6 +287,9 @@ describe('FE-HARD-12 – Watchdog', () => {
 
     // Simulate user switching networks inside the extension
     _mockNetwork = 'PUBLIC';
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
 
     await waitFor(
       () => {
@@ -286,27 +297,67 @@ describe('FE-HARD-12 – Watchdog', () => {
       },
       { timeout: 6500 }
     );
-  });
+  }, 8_000);
 
-  it('8. watchdog evicts session when extension is locked after being active', async () => {
+  it('8. watchdog preserves the session and shows reconnect status when extension is locked', async () => {
     seedSession('GABC1');
     _mockAddress = 'GABC1';
 
     const { getByTestId } = renderWallet();
 
     await waitFor(() => expect(getByTestId('pk').textContent).toBe('GABC1'), { timeout: 3000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
 
     // Extension locked mid-session
     _mockAddress = null;
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
 
     await waitFor(
       () => {
-        expect(getByTestId('pk').textContent).toBe('null');
+        expect(getByTestId('reconnecting').textContent).toBe('true');
       },
-      { timeout: 6500 }
+      { timeout: 3000 }
     );
 
-    expect(sessionStorage.getItem(SESSION_PK_KEY)).toBeNull();
-    expect(localStorage.getItem('stellar_wallet')).toBeNull();
+    expect(getByTestId('pk').textContent).toBe('GABC1');
+    expect(sessionStorage.getItem(SESSION_PK_KEY)).toBe('GABC1');
+    expect(localStorage.getItem('stellar_wallet')).not.toBeNull();
+
+    _mockAddress = 'GABC1';
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(getByTestId('reconnecting').textContent).toBe('false'), {
+      timeout: 5_000,
+    });
+  });
+
+  it('9. checks xBull access on focus without calling its interactive connect method', async () => {
+    let liveAddress = 'GABC1';
+    const xBullConnect = vi.fn().mockResolvedValue({ publicKey: 'GABC1' });
+    Object.defineProperty(window, 'xBull', {
+      configurable: true,
+      value: {
+        connect: xBullConnect,
+        getPublicKey: async () => liveAddress,
+        sign: async () => 'signed',
+      },
+    });
+    seedSession('GABC1', 'TESTNET', undefined, 'xBull');
+
+    const { getByTestId } = renderWallet();
+    await waitFor(() => expect(getByTestId('pk').textContent).toBe('GABC1'));
+
+    liveAddress = 'GABC_ROTATED';
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await waitFor(() => expect(getByTestId('pk').textContent).toBe('GABC_ROTATED'));
+    expect(xBullConnect).not.toHaveBeenCalled();
   });
 });

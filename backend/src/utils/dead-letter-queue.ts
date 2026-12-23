@@ -15,6 +15,7 @@
  */
 
 import { redisConnection } from './redis.js';
+import { shutdownCoordinator } from './shutdown.js';
 
 const DLQ_PREFIX = 'dlq:';
 const DLQ_SET_KEY = 'dlq:pending';
@@ -41,6 +42,8 @@ export interface DLQStats {
 }
 
 class DeadLetterQueue {
+  private retryTimer: ReturnType<typeof setInterval> | null = null;
+
   /**
    * Add a failed message to the DLQ.
    */
@@ -153,7 +156,9 @@ class DeadLetterQueue {
     processor: (msg: DLQMessage) => Promise<void>,
     alertWebhook?: string,
   ): Promise<void> {
-    setInterval(async () => {
+    if (this.retryTimer) return;
+
+    this.retryTimer = setInterval(async () => {
       const retryable = await this.getRetryable();
       for (const msg of retryable) {
         try {
@@ -175,6 +180,12 @@ class DeadLetterQueue {
         }
       }
     }, 30_000); // Check every 30 seconds
+  }
+
+  stopWorker(): void {
+    if (!this.retryTimer) return;
+    clearInterval(this.retryTimer);
+    this.retryTimer = null;
   }
 
   /**
@@ -202,3 +213,5 @@ class DeadLetterQueue {
 }
 
 export const dlq = new DeadLetterQueue();
+
+shutdownCoordinator.registerWorker(() => dlq.stopWorker());

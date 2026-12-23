@@ -31,6 +31,7 @@ export interface WebSocketClientOptions {
 export type MessageHandler = (message: WebSocketMessage) => void;
 export type StatusHandler = (status: ConnectionStatus) => void;
 export type ErrorHandler = (error: Error) => void;
+export type QueueHandler = (count: number) => void;
 
 export interface WebSocketClientState {
   status: ConnectionStatus;

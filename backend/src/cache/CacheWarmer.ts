@@ -1,6 +1,7 @@
 import { cacheTTL } from '../config/redis.config.js';
 import logger from '../utils/logger.js';
 import cacheService, { CACHE_KEYS } from './CacheService.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 
 /**
  * Cache warming strategies for high-frequency blockchain data
@@ -10,6 +11,10 @@ export class CacheWarmer {
   private isWarming = false;
   private warmingInterval: NodeJS.Timeout | null = null;
   private readonly WARMING_INTERVAL = parseInt(process.env.CACHE_WARMING_INTERVAL || '300000', 10); // 5 minutes
+
+  constructor() {
+    shutdownCoordinator.registerWorker(() => this.stop());
+  }
 
   /**
    * Start periodic cache warming

@@ -6,6 +6,7 @@ import { createReadStream, createWriteStream, mkdirSync, statSync, unlinkSync } 
 import { join } from 'path';
 import config from '../config/env.config.js';
 import logger from '../utils/logger.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 import { BACKUP_QUEUE_NAME, backupQueue } from './backup.queue.js';
 
 interface BackupJobData {
@@ -280,6 +281,8 @@ export async function stopBackupWorker(): Promise<void> {
   await backupWorker.close();
   backupWorker = null;
 }
+
+shutdownCoordinator.registerWorker(stopBackupWorker);
 
 export async function scheduleBackupCron(): Promise<void> {
   if (process.env.NODE_ENV === 'test') return;

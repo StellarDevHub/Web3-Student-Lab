@@ -16,6 +16,7 @@
  */
 
 import { Redis } from 'ioredis';
+import { closeRedisClient, shutdownCoordinator } from './shutdown.js';
 
 export interface SentinelConfig {
   sentinels: Array<{ host: string; port: number }>;
@@ -40,6 +41,7 @@ export class SentinelConnectionPool {
 
   constructor(config: SentinelConfig) {
     this.config = { poolSize: 5, ...config };
+    shutdownCoordinator.registerClient(() => this.close());
   }
 
   /**
@@ -119,6 +121,7 @@ export class SentinelConnectionPool {
     if (!masterInfo || masterInfo.length < 2) return;
 
     const [host, port] = masterInfo;
+    const previousMaster = this.master;
     this.master = new Redis({
       host,
       port: Number(port),
@@ -126,6 +129,9 @@ export class SentinelConnectionPool {
       db: this.config.db ?? 0,
       maxRetriesPerRequest: 3,
     });
+    if (previousMaster) {
+      await closeRedisClient(previousMaster);
+    }
 
     // Replace pool with new master connections
     this.pool = [];
@@ -177,9 +183,14 @@ export class SentinelConnectionPool {
    * Close all connections.
    */
   async close(): Promise<void> {
-    if (this.sentinelClient) {
-      await this.sentinelClient.quit();
-    }
+    const clients = new Set([this.sentinelClient, this.master]);
+    await Promise.all(
+      [...clients].filter((client): client is Redis => client !== null).map(async (client) => {
+        await closeRedisClient(client);
+      })
+    );
+    this.sentinelClient = null;
+    this.master = null;
     this.pool = [];
   }
 }

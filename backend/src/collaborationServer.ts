@@ -1,3 +1,4 @@
+import './instrumentation.js';
 import http from 'http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { YjsDocumentManager } from './services/yjsDocumentManager.js';
@@ -65,25 +66,40 @@ const heartbeat = setInterval(() => {
       conn.terminate();
     }, HEARTBEAT_TIMEOUT_MS);
 
-    conn.once('pong', onPong);
-    conn.once('close', cleanup);
-    conn.ping();
-  });
-}, HEARTBEAT_INTERVAL_MS);
+  const onMessage = (message: Buffer | ArrayBuffer | Buffer[]) => {
+    // Relay room synchronization messages to all room peers
+    room.clients.forEach((client) => {
+      if (client !== conn && client.readyState === WebSocket.OPEN) {
+        client.send(message);
+      }
+    });
+  };
 
-documents.startSnapshotting();
+  let cleanedUp = false;
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    conn.off('message', onMessage);
+    conn.off('close', cleanup);
+    conn.off('error', onError);
+    if (!room.clients.delete(conn)) return;
+    if (room.clients.size === 0) {
+      roomPresenceMap.delete(roomName);
+    } else {
+      broadcastPresence();
+    }
+  };
 
-const shutdown = async (signal: string) => {
-  console.log(`Collaboration server received ${signal}, flushing documents...`);
-  clearInterval(heartbeat);
-  wss.clients.forEach((conn) => conn.close(1001, 'server shutting down'));
-  server.close();
-  await documents.shutdown();
-  process.exit(0);
-};
+  const onError = (err: Error) => {
+    console.error(`WebSocket error in room ${roomName}:`, err);
+    cleanup();
+    conn.close();
+  };
 
-process.on('SIGTERM', () => void shutdown('SIGTERM'));
-process.on('SIGINT', () => void shutdown('SIGINT'));
+  conn.on('message', onMessage);
+  conn.on('close', cleanup);
+  conn.on('error', onError);
+});
 
 server.listen(port, () => {
   console.log(`Collaboration server running on port ${port}`);

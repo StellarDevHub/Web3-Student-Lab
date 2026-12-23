@@ -1,5 +1,6 @@
 import React from 'react';
 import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { rpc } from '@stellar/stellar-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const signTransaction = vi.fn();
@@ -40,18 +41,68 @@ const fill = (row: HTMLElement, label: string, value: string) => {
 };
 
 const ACCOUNT_RESPONSE = { sequence: '42' };
+const FEE_STATS_RESPONSE = {
+  last_ledger: '123',
+  last_ledger_base_fee: '100',
+  ledger_capacity_usage: '0.5',
+  fee_charged: {
+    max: '900',
+    min: '100',
+    mode: '100',
+    p10: '100',
+    p20: '100',
+    p30: '100',
+    p40: '100',
+    p50: '100',
+    p60: '100',
+    p70: '100',
+    p80: '100',
+    p90: '100',
+    p95: '100',
+    p99: '100',
+  },
+  max_fee: {
+    max: '900',
+    min: '100',
+    mode: '100',
+    p10: '100',
+    p20: '100',
+    p30: '100',
+    p40: '100',
+    p50: '100',
+    p60: '100',
+    p70: '100',
+    p80: '100',
+    p90: '100',
+    p95: '100',
+    p99: '100',
+  },
+};
 
 /**
- * Answers both calls the component makes: the account lookup and the submit.
- * Ordering matters only for the submit test, which asserts on call 2.
+ * Answers the account lookup, live fee stats request, and submission.
+ * Ordering matters in the submit test, which asserts on the final call.
  */
 const mockFetchOk = () =>
   vi.mocked(fetch).mockImplementation(async (url) => {
     if (String(url).includes('/accounts/')) {
       return { ok: true, status: 200, json: async () => ACCOUNT_RESPONSE } as unknown as Response;
     }
+    if (String(url).includes('/fee_stats')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => FEE_STATS_RESPONSE,
+      } as unknown as Response;
+    }
     return { ok: true, status: 200, text: async () => '' } as unknown as Response;
   });
+
+const confirmFeeReview = async () => {
+  const confirm = await screen.findByRole('button', { name: /confirm fees & sign/i });
+  await waitFor(() => expect(confirm).toHaveProperty('disabled', false));
+  fireEvent.click(confirm);
+};
 
 const completePayment = (row: HTMLElement) => {
   fill(row, 'Destination', DEST);
@@ -70,6 +121,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -238,6 +290,8 @@ describe('BatchComposer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /sign and submit/i }));
 
+    expect(signTransaction).not.toHaveBeenCalled();
+    await confirmFeeReview();
     await waitFor(() => expect(signTransaction).toHaveBeenCalledTimes(1));
     const [envelope, opts] = signTransaction.mock.calls[0];
     expect(typeof envelope).toBe('string');
@@ -252,10 +306,11 @@ describe('BatchComposer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /sign and submit/i }));
 
+    await confirmFeeReview();
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Batch applied/i));
-    // Two calls: the account lookup for the sequence, then one submit.
-    expect(fetch).toHaveBeenCalledTimes(2);
-    const [url, init] = vi.mocked(fetch).mock.calls[1];
+    // Three calls: sequence lookup, live fee stats, then one submit.
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const [url, init] = vi.mocked(fetch).mock.calls[2];
     expect(String(url)).toMatch(/horizon-testnet\.stellar\.org\/transactions$/);
     expect(String(init?.body)).toContain('signed-envelope-xdr');
   });
@@ -267,8 +322,9 @@ describe('BatchComposer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /sign and submit/i }));
 
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    expect(String(vi.mocked(fetch).mock.calls[1][0])).toContain('horizon-testnet');
+    await confirmFeeReview();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    expect(String(vi.mocked(fetch).mock.calls[2][0])).toContain('horizon-testnet');
   });
 
   it('reports that nothing was applied when the wallet rejects', async () => {
@@ -279,6 +335,7 @@ describe('BatchComposer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /sign and submit/i }));
 
+    await confirmFeeReview();
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toMatch(/nothing was applied/i)
     );
@@ -294,6 +351,13 @@ describe('BatchComposer', () => {
       if (String(url).includes('/accounts/')) {
         return { ok: true, status: 200, json: async () => ACCOUNT_RESPONSE } as unknown as Response;
       }
+      if (String(url).includes('/fee_stats')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => FEE_STATS_RESPONSE,
+        } as unknown as Response;
+      }
       return { ok: false, status: 400, text: async () => 'tx_bad_seq' } as unknown as Response;
     });
     render(<BatchComposer />);
@@ -302,9 +366,33 @@ describe('BatchComposer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /sign and submit/i }));
 
+    await confirmFeeReview();
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toMatch(/nothing was applied/i)
     );
+  });
+
+  it('blocks wallet signing when Soroban simulation fails', async () => {
+    vi.spyOn(rpc.Server.prototype, 'simulateTransaction').mockRejectedValue(
+      new Error('RPC unavailable')
+    );
+    render(<BatchComposer />);
+    addOperation('approve');
+    fill(rows()[0], 'Token contract', TOKEN);
+    fill(rows()[0], 'Spender', DEST);
+    fill(rows()[0], 'Amount (stroops)', '1000');
+
+    fireEvent.click(screen.getByRole('button', { name: /sign and submit/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toMatch(/RPC unavailable/i)
+    );
+    expect(within(dialog).getByRole('button', { name: /confirm fees & sign/i })).toHaveProperty(
+      'disabled',
+      true
+    );
+    expect(signTransaction).not.toHaveBeenCalled();
   });
 
   it('does not prompt the wallet when a row is incomplete', () => {
@@ -347,6 +435,7 @@ describe('BatchComposer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /sign and submit/i }));
 
+    await confirmFeeReview();
     await waitFor(() => expect(signTransaction).toHaveBeenCalledTimes(1));
     expect(vi.mocked(fetch).mock.calls[0][0]).toContain(`/accounts/${SOURCE}`);
   });
@@ -358,6 +447,7 @@ describe('BatchComposer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /sign and submit/i }));
 
+    await confirmFeeReview();
     await waitFor(() => expect(signTransaction).toHaveBeenCalledTimes(1));
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/accounts/'))).toBe(
       false

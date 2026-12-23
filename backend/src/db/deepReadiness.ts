@@ -2,24 +2,20 @@
  * deepReadiness.ts — Issue #1125
  *
  * Deep readiness and liveness probes for orchestration:
- *  • PostgreSQL connectivity + replication-lag-ready `SELECT 1` probe
+ *  • PostgreSQL connectivity via `SELECT 1`
  *  • Redis PING
- *  • Soroban RPC block-height probe (latest ledger height) so readiness can
- *    detect an RPC that is reachable but stale/failing to advance
+ *  • Soroban RPC latest-ledger probe to confirm the RPC is responsive
  *  • Latency percentiles and process memory usage, returned as part of the
  *    structured health payload
  *
  * The existing `/health/ready` contract (database + redis) is preserved; this
- * module provides the *deep* probe that also covers Horizon/Soroban and enriches
- * the response with latency percentiles and memory — used by /health/ready when
- * deep checking is enabled.
+ * module provides the *deep* probe that also covers Soroban RPC and enriches
+ * the response with latency percentiles and memory.
  */
 
-import { Horizon } from '@stellar/stellar-sdk';
 import prisma from '../db/index.js';
 import redisClient from '../cache/RedisClient.js';
-import { HORIZON_URL, SOROBAN_RPC_URL } from '../config/rpcConfig.js';
-import metricsCollector from '../metrics/MetricsCollector.js';
+import { SOROBAN_RPC_URL } from '../config/rpcConfig.js';
 import logger from '../utils/logger.js';
 
 const DEFAULT_PROBE_TIMEOUT_MS = 3000;
@@ -52,6 +48,17 @@ export interface DeepReadinessResult {
   checkedAt: string;
 }
 
+export interface DeepReadinessProbes {
+  database: (timeoutMs: number) => Promise<DeepProbeResult>;
+  redis: (timeoutMs: number) => Promise<DeepProbeResult>;
+  sorobanRpc: (timeoutMs: number) => Promise<DeepProbeResult>;
+}
+
+export interface DeepReadinessOptions {
+  timeoutMs?: number;
+  probes?: Partial<DeepReadinessProbes>;
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`probe timed out after ${ms}ms`)), ms);
@@ -68,7 +75,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-function timeoutMs(): number {
+function getDefaultTimeoutMs(): number {
   const c = Number(process.env.HEALTH_READINESS_TIMEOUT_MS);
   return Number.isFinite(c) && c > 0 ? c : DEFAULT_PROBE_TIMEOUT_MS;
 }
@@ -82,68 +89,56 @@ export function percentiles(latencies: number[]): { p50Ms: number; p95Ms: number
   return { p50Ms: at(0.5), p95Ms: at(0.95), p99Ms: at(0.99) };
 }
 
-async function probeDatabase(timeout: number): Promise<DeepProbeResult> {
-  const start = Date.now();
-  try {
-    await withTimeout((prisma as any).$queryRaw`SELECT 1`, timeout);
-    const latencyMs = Date.now() - start;
-    return { status: 'ready', latencyMs, detail: { replicationLagS: 0 } };
-  } catch (error) {
-    logger.error('Deep readiness: database probe failed', error);
-    return { status: 'unavailable', latencyMs: Date.now() - start, error: 'database unavailable' };
-  }
+async function probeDatabase(_timeout: number): Promise<DeepProbeResult> {
+  await (prisma as any).$queryRaw`SELECT 1`;
+  return { status: 'ready', latencyMs: 0, detail: { replicationLagS: 0 } };
 }
 
-async function probeRedis(timeout: number): Promise<DeepProbeResult> {
-  const start = Date.now();
+async function probeRedis(_timeout: number): Promise<DeepProbeResult> {
   const client = redisClient.getClient();
   if (!client) {
-    return { status: 'unavailable', latencyMs: Date.now() - start, error: 'redis unavailable' };
+    return { status: 'unavailable', latencyMs: 0, error: 'redis unavailable' };
   }
-  try {
-    await withTimeout(client.ping(), timeout);
-    return { status: 'ready', latencyMs: Date.now() - start };
-  } catch (error) {
-    logger.error('Deep readiness: redis probe failed', error);
-    return { status: 'unavailable', latencyMs: Date.now() - start, error: 'redis unavailable' };
-  }
+
+  await client.ping();
+  return { status: 'ready', latencyMs: 0 };
 }
 
 /**
- * Probe the Soroban RPC for the latest ledger height. This detects an RPC that
- * is reachable but returning stale block heights (a signal Horizon/RPC is not
- * advancing), which a plain TCP/liveness check cannot see.
+ * Probe the Soroban RPC for the latest ledger height; a plain TCP/liveness
+ * check cannot verify that the JSON-RPC service is responding.
  */
 async function probeSorobanRpc(timeout: number): Promise<DeepProbeResult> {
-  const start = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    // Horizon exposes the latest ledger via /ledgers with a cursor order=desc.
-    // We use Horizon here (which backs the Stellar SDK) for block-height checks.
-    const server = new Horizon.Server(HORIZON_URL);
-    const ledgers = await withTimeout(
-      server
-        .ledgers()
-        .order('desc')
-        .limit(1)
-        .call() as unknown as Promise<{ records: Array<{ sequence: number }> }>,
-      timeout
-    );
-    const latest = ledgers.records?.[0]?.sequence ?? null;
-    metricsCollector.recordProbe('horizon_ledger', latest != null);
-    return {
-      status: latest != null ? 'ready' : 'unavailable',
-      latencyMs: Date.now() - start,
-      detail: { latestLedgerHeight: latest },
+    const response = await fetch(SOROBAN_RPC_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getLatestLedger', params: [] }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`Soroban RPC returned HTTP ${response.status}`);
+    }
+
+    const payload = (await response.json()) as {
+      result?: { sequence?: number };
+      error?: { message?: string };
     };
-  } catch (error) {
-    metricsCollector.recordProbe('horizon_ledger', false);
-    logger.error('Deep readiness: Soroban/Horizon probe failed', error);
+    if (payload.error) {
+      throw new Error(payload.error.message ?? 'Soroban RPC returned an error');
+    }
+
+    const latest = payload.result?.sequence;
     return {
-      status: 'unavailable',
-      latencyMs: Date.now() - start,
-      detail: { rpcUrl: safeUrl(SOROBAN_RPC_URL) },
-      error: 'soroban rpc unavailable',
+      status: Number.isSafeInteger(latest) ? 'ready' : 'unavailable',
+      latencyMs: 0,
+      detail: { latestLedgerHeight: latest ?? null, rpcUrl: safeUrl(SOROBAN_RPC_URL) },
+      ...(Number.isSafeInteger(latest) ? {} : { error: 'soroban rpc unavailable' }),
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -151,6 +146,8 @@ async function probeSorobanRpc(timeout: number): Promise<DeepProbeResult> {
 function safeUrl(url: string): string {
   try {
     const u = new URL(url);
+    u.username = '';
+    u.password = '';
     u.search = '';
     u.hash = '';
     return u.toString();
@@ -174,18 +171,48 @@ function round1(n: number): number {
 }
 
 /**
- * Run the full deep readiness check: DB, Redis and Soroban/Horizon block
+ * Run the full deep readiness check: DB, Redis and Soroban RPC
  * height, plus latency percentiles and memory usage. Returns `not_ready` if any
  * dependency is unavailable.
  */
-export async function checkDeepReadiness(): Promise<DeepReadinessResult> {
-  const timeout = timeoutMs();
+export async function checkDeepReadiness(
+  options: DeepReadinessOptions = {}
+): Promise<DeepReadinessResult> {
+  const configuredTimeout = options.timeoutMs ?? getDefaultTimeoutMs();
+  const timeout =
+    Number.isFinite(configuredTimeout) && configuredTimeout > 0
+      ? configuredTimeout
+      : DEFAULT_PROBE_TIMEOUT_MS;
   const latencies: number[] = [];
 
+  const runProbe = async (
+    name: keyof DeepReadinessProbes,
+    probe: DeepReadinessProbes[keyof DeepReadinessProbes] | undefined,
+    fallbackError: string
+  ): Promise<DeepProbeResult> => {
+    const start = Date.now();
+    try {
+      const result = await withTimeout((probe ?? defaultProbes[name])(timeout), timeout);
+      return {
+        ...result,
+        latencyMs: Date.now() - start,
+        ...(result.status === 'unavailable' && !result.error ? { error: fallbackError } : {}),
+      };
+    } catch (error) {
+      logger.error(`Deep readiness: ${name} probe failed`, error);
+      return {
+        status: 'unavailable',
+        latencyMs: Date.now() - start,
+        ...(name === 'sorobanRpc' ? { detail: { rpcUrl: safeUrl(SOROBAN_RPC_URL) } } : {}),
+        error: fallbackError,
+      };
+    }
+  };
+
   const [database, redis, sorobanRpc] = await Promise.all([
-    probeDatabase(timeout),
-    probeRedis(timeout),
-    probeSorobanRpc(timeout),
+    runProbe('database', options.probes?.database, 'database unavailable'),
+    runProbe('redis', options.probes?.redis, 'redis unavailable'),
+    runProbe('sorobanRpc', options.probes?.sorobanRpc, 'soroban rpc unavailable'),
   ]);
 
   latencies.push(database.latencyMs, redis.latencyMs, sorobanRpc.latencyMs);
@@ -199,4 +226,10 @@ export async function checkDeepReadiness(): Promise<DeepReadinessResult> {
     checkedAt: new Date().toISOString(),
   };
 }
+
+const defaultProbes: DeepReadinessProbes = {
+  database: probeDatabase,
+  redis: probeRedis,
+  sorobanRpc: probeSorobanRpc,
+};
 
