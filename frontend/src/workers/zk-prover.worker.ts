@@ -19,13 +19,13 @@ import {
 } from '@/lib/zk/proverProgress';
 import { toSorobanGroth16Call } from '@/lib/zk/sorobanProof';
 
-type Snarkjs = typeof import(/* webpackIgnore: true */ 'snarkjs');
+type Snarkjs = typeof import('snarkjs');
 
 let snarkjsPromise: Promise<Snarkjs> | null = null;
 
 function loadSnarkjs(): Promise<Snarkjs> {
   if (!snarkjsPromise) {
-    snarkjsPromise = import(/* webpackIgnore: true */ 'snarkjs').catch((error: unknown) => {
+    snarkjsPromise = import('snarkjs').catch((error: unknown) => {
       // Reset so a later request can retry rather than caching the failure.
       snarkjsPromise = null;
       throw error;

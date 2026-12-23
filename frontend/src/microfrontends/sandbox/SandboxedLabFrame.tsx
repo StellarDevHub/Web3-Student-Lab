@@ -4,21 +4,20 @@ import { useEffect, useRef, useState } from 'react';
 
 import {
   LAB_IFRAME_SANDBOX,
-  MicroFrontendEnvelope,
-  PublicWalletContext,
   buildEnvelope,
   createSessionToken,
   isAllowedLabOrigin,
   parseEnvelope,
   validateEnvelope,
+  type PublicWalletContext,
 } from '@/microfrontends/sandbox/protocol';
 
 /**
  * A self-contained demo lab, served via `srcdoc` so this works with zero
  * external hosting. It only ever talks to the host through the postMessage
  * protocol, and actively demonstrates that it cannot read the parent's
- * cookies or localStorage — the isolation `sandbox="allow-scripts allow-forms"`
- * (no `allow-same-origin`) enforces at the platform level, not by convention.
+ * cookies or localStorage — the sandbox enforces this at the platform level,
+ * not by convention.
  */
 const DEMO_LAB_SRCDOC = String.raw`
 <!doctype html>
@@ -30,10 +29,13 @@ const DEMO_LAB_SRCDOC = String.raw`
     (function () {
       var root = document.getElementById('root');
       var token = null;
+      var port = null;
       var VERSION = 1;
 
       function send(type, payload) {
-        parent.postMessage({ version: VERSION, type: type, token: token, payload: payload }, '*');
+        if (port) {
+          port.postMessage({ version: VERSION, type: type, token: token, payload: payload });
+        }
       }
 
       function isolationProof() {
@@ -44,29 +46,40 @@ const DEMO_LAB_SRCDOC = String.raw`
         return { cookieAccess: cookieAccess, storageAccess: storageAccess, origin: window.origin };
       }
 
-      window.addEventListener('message', function (event) {
-        var msg = event.data;
-        if (!msg || typeof msg !== 'object') return;
+      function handleHostMessage(event) {
+        if (event.source !== parent || !event.data || event.data.type !== 'host:channel') return;
+        if (!event.ports || !event.ports[0]) return;
 
-        if (msg.type === 'host:handshake') {
-          token = msg.payload.token;
-          send('lab:request-wallet-context', {});
-          return;
-        }
+        port = event.ports[0];
+        port.onmessage = function (portEvent) {
+          var msg = portEvent.data;
+          if (!msg || typeof msg !== 'object') return;
 
-        if (msg.type === 'host:wallet-context') {
-          var proof = isolationProof();
-          root.innerHTML =
-            '<div style="color:#4ade80">lab connected — session token accepted</div>' +
-            '<div style="margin-top:8px">wallet (read-only, via host): ' + JSON.stringify(msg.payload) + '</div>' +
-            '<div style="margin-top:8px;color:#f59e0b">this frame\\'s own origin: ' + proof.origin + '</div>' +
-            '<div>document.cookie: ' + proof.cookieAccess + '</div>' +
-            '<div>window.localStorage: ' + proof.storageAccess + '</div>';
-          send('lab:log', { message: 'rendered wallet context read-only' });
-        }
-      });
+          if (msg.type === 'host:handshake') {
+            token = msg.payload.token;
+            send('lab:request-wallet-context', {});
+            return;
+          }
 
-      send('lab:ready', {});
+          if (msg.type === 'host:wallet-context') {
+            var proof = isolationProof();
+            root.textContent =
+              'lab connected — session token accepted\n' +
+              'wallet (read-only, via host): ' + JSON.stringify(msg.payload) + '\n' +
+              "this frame's own origin: " + proof.origin + '\n' +
+              'document.cookie: ' + proof.cookieAccess + '\n' +
+              'window.localStorage: ' + proof.storageAccess;
+            send('lab:log', { message: 'rendered wallet context read-only' });
+          }
+        };
+        port.start();
+      }
+
+      window.addEventListener('message', handleHostMessage);
+      parent.postMessage(
+        { version: VERSION, type: 'lab:ready', token: null, payload: {} },
+        '*'
+      );
     })();
   </script>
 </body>
@@ -75,7 +88,7 @@ const DEMO_LAB_SRCDOC = String.raw`
 
 export interface SandboxedLabFrameProps {
   wallet: PublicWalletContext;
-  /** Origins allowed to host a *real* remote lab. `'null'` covers this srcdoc demo. */
+  /** Exact origins allowed to host remote labs. The built-in srcdoc demo uses the opaque `null` origin. */
   allowedOrigins?: string[];
   /** A real third-party deployment URL. Omit to use the built-in srcdoc demo lab. */
   src?: string;
@@ -86,13 +99,12 @@ type ConnectionState = 'connecting' | 'handshaking' | 'connected' | 'error';
 
 /**
  * Mounts a third-party (or, by default, a bundled demo) lab inside a hardened
- * sandbox: a cross-origin-equivalent iframe with no `allow-same-origin`, a
- * per-mount session token issued only after the frame announces itself, and
- * a narrow read-only wallet projection instead of the real wallet context.
+ * sandbox: an opaque-origin srcdoc demo or an explicitly allowed remote
+ * origin, with a per-mount session token and a narrow, read-only wallet view.
  */
 export function SandboxedLabFrame({
   wallet,
-  allowedOrigins = ['null'],
+  allowedOrigins,
   src,
   title = 'Sandboxed lab',
 }: SandboxedLabFrameProps) {
@@ -101,33 +113,43 @@ export function SandboxedLabFrame({
   const [state, setState] = useState<ConnectionState>('connecting');
   const [log, setLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [safeRemoteSrc, setSafeRemoteSrc] = useState<string | null>(null);
 
   useEffect(() => {
+    // Reset this privilege gate when the source or allowlist changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSafeRemoteSrc(null);
+    const trustedOrigins = allowedOrigins ?? (src ? [] : ['null']);
+    let remoteOrigin: string | null = null;
+    if (src) {
+      try {
+        const url = new URL(src, window.location.href);
+        remoteOrigin = url.origin;
+        if (
+          (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+          remoteOrigin === window.location.origin ||
+          !isAllowedLabOrigin(remoteOrigin, trustedOrigins)
+        ) {
+          setState('error');
+          setError('Remote labs must use an explicitly allowed, cross-origin HTTP(S) URL.');
+          return;
+        }
+      } catch {
+        setState('error');
+        setError('Remote lab URL is invalid.');
+        return;
+      }
+      setSafeRemoteSrc(src);
+    }
+
     tokenRef.current = createSessionToken();
     setState('connecting');
     setError(null);
     setLog([]);
+    let channel: MessageChannel | null = null;
 
-    const handleMessage = (event: MessageEvent) => {
-      const iframe = iframeRef.current;
-      if (!iframe || event.source !== iframe.contentWindow) return;
-
-      if (!isAllowedLabOrigin(event.origin, allowedOrigins)) {
-        setError(`Rejected message from untrusted origin "${event.origin}"`);
-        return;
-      }
-
-      const envelope = parseEnvelope(event.data);
-
-      if (envelope?.type === 'lab:ready') {
-        // The lab has announced itself — now, and only now, does it get a
-        // session token, over the same validated channel.
-        setState('handshaking');
-        const handshake = buildEnvelope('host:handshake', null, { token: tokenRef.current });
-        iframe.contentWindow?.postMessage(handshake, event.origin === 'null' ? '*' : event.origin);
-        return;
-      }
-
+    const handleLabMessage = (data: unknown) => {
+      const envelope = parseEnvelope(data);
       const result = validateEnvelope(envelope, tokenRef.current);
       if (!result.ok || !envelope) {
         setError(`Dropped an unauthenticated message: ${result.reason ?? 'unknown'}`);
@@ -136,8 +158,7 @@ export function SandboxedLabFrame({
 
       if (envelope.type === 'lab:request-wallet-context') {
         setState('connected');
-        const response = buildEnvelope('host:wallet-context', tokenRef.current, wallet);
-        iframe.contentWindow?.postMessage(response, event.origin === 'null' ? '*' : event.origin);
+        channel?.port1.postMessage(buildEnvelope('host:wallet-context', tokenRef.current, wallet));
         return;
       }
 
@@ -147,10 +168,49 @@ export function SandboxedLabFrame({
       }
     };
 
+    const handleMessage = (event: MessageEvent) => {
+      const iframe = iframeRef.current;
+      if (!iframe || event.source !== iframe.contentWindow) return;
+
+      const originAllowed = src
+        ? event.origin !== 'null' &&
+          event.origin === remoteOrigin &&
+          isAllowedLabOrigin(event.origin, trustedOrigins)
+        : event.origin === 'null' && isAllowedLabOrigin(event.origin, trustedOrigins);
+      if (!originAllowed) {
+        setError(`Rejected message from untrusted origin "${event.origin}"`);
+        return;
+      }
+
+      const envelope = parseEnvelope(event.data);
+
+      if (envelope?.type === 'lab:ready') {
+        if (channel) return;
+        // The port is transferred only after validating both the iframe window
+        // and its expected origin. Session and wallet data stay on the port.
+        setState('handshaking');
+        channel = new MessageChannel();
+        channel.port1.onmessage = (portEvent) => handleLabMessage(portEvent.data);
+        channel.port1.start();
+        const handshake = buildEnvelope('host:handshake', null, { token: tokenRef.current });
+        channel.port1.postMessage(handshake);
+        iframe.contentWindow?.postMessage(
+          { type: 'host:channel' },
+          event.origin === 'null' ? '*' : event.origin,
+          [channel.port2]
+        );
+        return;
+      }
+    };
+
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      channel?.port1.close();
+      channel?.port2.close();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- wallet is read fresh via closure; re-running per-render would reset the session token.
-  }, [allowedOrigins]);
+  }, [allowedOrigins, src]);
 
   return (
     <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
@@ -171,8 +231,13 @@ export function SandboxedLabFrame({
 
       <iframe
         ref={iframeRef}
+        key={src ? `${src}:${safeRemoteSrc === src ? 'trusted' : 'opaque'}` : 'demo'}
         title={title}
-        sandbox={LAB_IFRAME_SANDBOX}
+        sandbox={
+          src && safeRemoteSrc === src
+            ? `${LAB_IFRAME_SANDBOX} allow-same-origin`
+            : LAB_IFRAME_SANDBOX
+        }
         {...(src ? { src } : { srcDoc: DEMO_LAB_SRCDOC })}
         className="h-56 w-full rounded-xl border border-white/10 bg-slate-950"
       />

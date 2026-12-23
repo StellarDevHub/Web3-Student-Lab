@@ -38,6 +38,13 @@ export interface WalletProvider {
   onNetworkChange?: (cb: (net: StellarNetwork | string) => void) => () => void;
 }
 
+export class WalletNotInstalledError extends Error {
+  constructor(walletName: string) {
+    super(`${walletName} is not available in this browser.`);
+    this.name = 'WalletNotInstalledError';
+  }
+}
+
 declare global {
   interface Window {
     freighter?: {
@@ -352,28 +359,28 @@ const walletConnectAdapter: WalletProvider = {
   icon: '🔗',
   downloadUrl: 'https://walletconnect.com',
   description: 'Open protocol connecting mobile wallets with Web3 apps.',
-  isInstalled: () => true,
+  isInstalled: () => typeof window !== 'undefined' && !!window.walletConnect,
   connect: async () => {
-    if (window.walletConnect) {
-      const res = await window.walletConnect.connect();
-      return res.account;
+    if (typeof window === 'undefined' || !window.walletConnect) {
+      throw new WalletNotInstalledError('WalletConnect');
     }
-    return 'GBRPYHIL2CI3FYQMWVUGE62KMGOBQKLCYJ3HLKBUBIW5VZH4S4MNOWT';
+    const res = await window.walletConnect.connect();
+    return res.account;
   },
   disconnect: async () => {},
   getPublicKey: async () => {
-    if (window.walletConnect) {
-      const res = await window.walletConnect.connect();
-      return res.account;
+    if (typeof window === 'undefined' || !window.walletConnect) {
+      throw new WalletNotInstalledError('WalletConnect');
     }
-    return 'GBRPYHIL2CI3FYQMWVUGE62KMGOBQKLCYJ3HLKBUBIW5VZH4S4MNOWT';
+    const res = await window.walletConnect.connect();
+    return res.account;
   },
   getNetwork: async () => 'TESTNET',
   signTransaction: async (xdr: string) => {
-    if (window.walletConnect) {
-      return await window.walletConnect.sign(xdr);
+    if (typeof window === 'undefined' || !window.walletConnect) {
+      throw new WalletNotInstalledError('WalletConnect');
     }
-    return xdr;
+    return await window.walletConnect.sign(xdr);
   },
 };
 
@@ -398,7 +405,7 @@ export const WALLET_PROVIDERS: WalletProvider[] = [
   hanaAdapter,
   xBullAdapter,
   walletConnectAdapter,
-  mockAdapter,
+  ...(process.env.NODE_ENV === 'development' ? [mockAdapter] : []),
 ];
 
 // ---------------------------------------------------------------------------
