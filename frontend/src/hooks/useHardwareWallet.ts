@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import TransportWebHID from '@ledgerhq/hw-transport-webhid';
 import TransportWebUSB from '@ledgerhq/hw-transport-webusb';
 import Str from '@ledgerhq/hw-app-str';
+import { Networks, TransactionBuilder } from '@stellar/stellar-sdk';
 import { StrKey } from '@stellar/stellar-sdk';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -161,6 +162,17 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [devicePrompt, setDevicePrompt] = useState<string | null>(null);
+  const transportRef = useRef<TransportWebHID | TransportWebUSB | null>(null);
+
+  useEffect(() => {
+    return () => {
+      const currentTransport = transportRef.current;
+      if (currentTransport) {
+        transportRef.current = null;
+        void Promise.resolve(currentTransport.close()).catch(() => {});
+      }
+    };
+  }, []);
   const [needsReconnect, setNeedsReconnect] = useState(false);
   const activeTransportRef = useRef<LedgerTransport | null>(null);
   const preferredTransportRef = useRef<{
@@ -358,6 +370,8 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
         // Normalize response shape across versions
         const gAddress = normalizePublicKey(result);
 
+        transportRef.current = t as TransportWebHID | TransportWebUSB;
+        setTransport(t as TransportWebHID | TransportWebUSB);
         activeTransportRef.current = t;
         preferredTransportRef.current = { type, path };
         setTransport(t);
@@ -368,6 +382,18 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
         setConnectionStatus('connected');
         setDevicePrompt(null);
 
+        // Attach disconnect listener for graceful handling
+        t.on?.('disconnect', () => {
+          transportRef.current = null;
+          setTransport(null);
+          setTransportType(null);
+          setAddress(null);
+          setPublicKey(null);
+          setAccounts([]);
+          setConnectionStatus('disconnected');
+          setError('Device disconnected. Please reconnect your Ledger.');
+          setDevicePrompt(null);
+        });
         listenForDisconnect(t);
       } catch (err) {
         if (openedTransport) {
@@ -397,6 +423,7 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
     setIsBusy(true);
     try {
       await transport.close();
+      transportRef.current = null;
       activeTransportRef.current = null;
       preferredTransportRef.current = null;
       setTransport(null);
@@ -520,6 +547,11 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
       setConnectionStatus('awaiting-confirmation');
 
       try {
+        const app = new Str(transport as unknown as TransportWebHID);
+        const tx = TransactionBuilder.fromXDR(xdr, Networks.PUBLIC);
+        const signatureBase = tx.signatureBase();
+        const result = await withTimeout(
+          app.signTransaction(path, signatureBase),
         const app = new Str(transport);
         // Str.signTransaction(path, signatureBase) — signatureBase is base64 XDR
         const result = await withTimeout(
@@ -573,10 +605,8 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
         );
         const sig = normalizeSignature(result);
         if (sig) return sig;
-        // Fallback: return hex of hash + signature placeholder for compat
-        return `0x${Array.from(new Uint8Array(hashBuffer))
-          .map((b) => b.toString(16).padStart(2, '0'))
-          .join('')}`;
+        setError('Hardware wallet did not return a signature.');
+        return null;
       } catch (err) {
         setError(mapLedgerError(err));
         console.error(err);

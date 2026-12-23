@@ -19,6 +19,17 @@ const mockWebusbOpenConnected = vi.fn();
 const mockGetPublicKey = vi.fn();
 const mockGetAppConfiguration = vi.fn();
 const mockSignTransaction = vi.fn();
+const mockSignatureBase = Buffer.from('mock-signature-base');
+const mockFromXDR = vi.fn((_xdr: unknown, _network: unknown) => ({
+  signatureBase: () => mockSignatureBase,
+}));
+
+vi.mock('@stellar/stellar-sdk', () => ({
+  Networks: { PUBLIC: 'Public Global Stellar Network ; September 2015' },
+  TransactionBuilder: {
+    fromXDR: (xdr: unknown, network: unknown) => mockFromXDR(xdr, network),
+  },
+}));
 let disconnectHandler: ((error?: unknown) => void) | null = null;
 
 function createMockTransport() {
@@ -275,6 +286,11 @@ describe('useHardwareWallet', () => {
     });
 
     await waitFor(() => expect(signature).not.toBeNull());
+    expect(mockFromXDR).toHaveBeenCalledWith(
+      'AAAA...tx...',
+      'Public Global Stellar Network ; September 2015'
+    );
+    expect(mockSignTransaction).toHaveBeenCalledWith(DEFAULT_PATH, mockSignatureBase);
     expect(mockSignTransaction).toHaveBeenCalledWith(
       DEFAULT_PATH,
       Buffer.from('AAAA...tx...', 'base64')
@@ -312,6 +328,39 @@ describe('useHardwareWallet', () => {
     await waitFor(() => expect(signature).not.toBeNull());
     expect(signature).toBe('sig');
     expect(mockSignTransaction).toHaveBeenCalledWith(DEFAULT_PATH, expect.any(Buffer));
+  });
+
+  it('signPersonalMessage() returns null when signature is absent instead of an unsigned digest', async () => {
+    mockWebhidCreate.mockResolvedValue({ close: mockClose });
+    mockGetPublicKey.mockResolvedValue({ publicKey: PUBLIC_KEY });
+    mockSignTransaction.mockResolvedValue({});
+
+    const { result } = renderHook(() => useHardwareWallet());
+    await act(async () => {
+      await result.current.connect();
+    });
+
+    let signature: string | null = 'unset';
+    await act(async () => {
+      signature = await result.current.signPersonalMessage('hello');
+    });
+
+    expect(signature).toBeNull();
+    expect(result.current.error).toBe('Hardware wallet did not return a signature.');
+  });
+
+  it('closes transport cleanly on unmount', async () => {
+    mockWebhidCreate.mockResolvedValue({ close: mockClose });
+    mockGetPublicKey.mockResolvedValue({ publicKey: PUBLIC_KEY });
+
+    const { result, unmount } = renderHook(() => useHardwareWallet());
+    await act(async () => {
+      await result.current.connect();
+    });
+
+    expect(mockClose).not.toHaveBeenCalled();
+    unmount();
+    expect(mockClose).toHaveBeenCalledTimes(1);
   });
 
   it('signPersonalMessage() fails gracefully when no wallet is connected', async () => {
