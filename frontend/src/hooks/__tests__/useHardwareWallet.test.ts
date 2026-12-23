@@ -14,18 +14,33 @@ import { useHardwareWallet } from '../useHardwareWallet';
 const mockClose = vi.fn().mockResolvedValue(undefined);
 const mockWebhidCreate = vi.fn();
 const mockWebusbCreate = vi.fn();
+const mockWebhidOpenConnected = vi.fn();
+const mockWebusbOpenConnected = vi.fn();
 const mockGetPublicKey = vi.fn();
+const mockGetAppConfiguration = vi.fn();
 const mockSignTransaction = vi.fn();
+let disconnectHandler: ((error?: unknown) => void) | null = null;
+
+function createMockTransport() {
+  return {
+    close: mockClose,
+    on: vi.fn((event: string, handler: (error?: unknown) => void) => {
+      if (event === 'disconnect') disconnectHandler = handler;
+    }),
+  };
+}
 
 vi.mock('@ledgerhq/hw-transport-webhid', () => ({
   default: {
     create: (...args: unknown[]) => mockWebhidCreate(...args),
+    openConnected: (...args: unknown[]) => mockWebhidOpenConnected(...args),
   },
 }));
 
 vi.mock('@ledgerhq/hw-transport-webusb', () => ({
   default: {
     create: (...args: unknown[]) => mockWebusbCreate(...args),
+    openConnected: (...args: unknown[]) => mockWebusbOpenConnected(...args),
   },
 }));
 
@@ -34,6 +49,9 @@ vi.mock('@ledgerhq/hw-app-str', () => ({
     constructor(public transport: unknown) {}
     getPublicKey(...args: unknown[]) {
       return mockGetPublicKey(...args);
+    }
+    getAppConfiguration(...args: unknown[]) {
+      return mockGetAppConfiguration(...args);
     }
     signTransaction(...args: unknown[]) {
       return mockSignTransaction(...args);
@@ -62,9 +80,13 @@ describe('useHardwareWallet', () => {
   beforeEach(() => {
     mockWebhidCreate.mockReset();
     mockWebusbCreate.mockReset();
+    mockWebhidOpenConnected.mockReset();
+    mockWebusbOpenConnected.mockReset();
     mockGetPublicKey.mockReset();
+    mockGetAppConfiguration.mockReset();
     mockSignTransaction.mockReset();
     mockClose.mockClear();
+    disconnectHandler = null;
     setHydrusSupport(true, true);
   });
 
@@ -88,7 +110,7 @@ describe('useHardwareWallet', () => {
   });
 
   it('connect() creates a transport, derives the Stellar address, and stores it', async () => {
-    mockWebhidCreate.mockResolvedValue({ close: mockClose });
+    mockWebhidCreate.mockResolvedValue(createMockTransport());
     mockGetPublicKey.mockResolvedValue({ publicKey: PUBLIC_KEY });
 
     const { result } = renderHook(() => useHardwareWallet());
@@ -98,7 +120,7 @@ describe('useHardwareWallet', () => {
     });
 
     expect(mockWebhidCreate).toHaveBeenCalledTimes(1);
-    expect(mockGetPublicKey).toHaveBeenCalledWith(DEFAULT_PATH);
+    expect(mockGetPublicKey).toHaveBeenCalledWith(DEFAULT_PATH, false);
     expect(result.current.address).toBe(PUBLIC_KEY);
     expect(result.current.publicKey).toBe(PUBLIC_KEY);
     expect(result.current.isConnected).toBe(true);
@@ -107,7 +129,7 @@ describe('useHardwareWallet', () => {
   });
 
   it('connect() honors an explicit transport + derivation path', async () => {
-    mockWebusbCreate.mockResolvedValue({ close: mockClose });
+    mockWebusbCreate.mockResolvedValue(createMockTransport());
     mockGetPublicKey.mockResolvedValue({ publicKey: PUBLIC_KEY });
 
     const { result } = renderHook(() => useHardwareWallet());
@@ -117,7 +139,7 @@ describe('useHardwareWallet', () => {
     });
 
     expect(mockWebusbCreate).toHaveBeenCalledTimes(1);
-    expect(mockGetPublicKey).toHaveBeenCalledWith("44'/148'/0'/1'");
+    expect(mockGetPublicKey).toHaveBeenCalledWith("44'/148'/0'/1'", false);
     expect(result.current.isConnected).toBe(true);
   });
 
@@ -152,7 +174,7 @@ describe('useHardwareWallet', () => {
   });
 
   it('disconnect() closes the transport and clears the connected state', async () => {
-    mockWebhidCreate.mockResolvedValue({ close: mockClose });
+    mockWebhidCreate.mockResolvedValue(createMockTransport());
     mockGetPublicKey.mockResolvedValue({ publicKey: PUBLIC_KEY });
 
     const { result } = renderHook(() => useHardwareWallet());
@@ -168,6 +190,73 @@ describe('useHardwareWallet', () => {
     expect(mockClose).toHaveBeenCalledTimes(1);
     expect(result.current.isConnected).toBe(false);
     expect(result.current.address).toBeNull();
+  });
+
+  it('silently heartbeats the active transport when the tab becomes visible', async () => {
+    mockWebhidCreate.mockResolvedValue(createMockTransport());
+    mockGetPublicKey.mockResolvedValue({ publicKey: PUBLIC_KEY });
+    mockGetAppConfiguration.mockResolvedValue({ version: '1.0.0' });
+
+    const { result } = renderHook(() => useHardwareWallet());
+    await act(async () => {
+      await result.current.connect();
+    });
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await waitFor(() => expect(mockGetAppConfiguration).toHaveBeenCalledTimes(1));
+    expect(mockWebhidCreate).toHaveBeenCalledTimes(1);
+    expect(result.current.needsReconnect).toBe(false);
+  });
+
+  it('silently reopens an authorized transport after disconnect without showing a picker', async () => {
+    mockWebhidCreate.mockResolvedValue(createMockTransport());
+    mockWebhidOpenConnected.mockResolvedValue(createMockTransport());
+    mockGetPublicKey.mockResolvedValue({ publicKey: PUBLIC_KEY });
+
+    const { result } = renderHook(() => useHardwareWallet());
+    await act(async () => {
+      await result.current.connect();
+    });
+
+    await act(async () => {
+      disconnectHandler?.(new Error('device disconnected'));
+    });
+    expect(result.current.needsReconnect).toBe(true);
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await waitFor(() => expect(result.current.isConnected).toBe(true));
+    expect(result.current.needsReconnect).toBe(false);
+    expect(mockWebhidOpenConnected).toHaveBeenCalledTimes(1);
+    expect(mockWebhidCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the other authorized transport during silent recovery', async () => {
+    mockWebhidCreate.mockResolvedValue(createMockTransport());
+    mockWebhidOpenConnected.mockResolvedValue(null);
+    mockWebusbOpenConnected.mockResolvedValue(createMockTransport());
+    mockGetPublicKey.mockResolvedValue({ publicKey: PUBLIC_KEY });
+
+    const { result } = renderHook(() => useHardwareWallet());
+    await act(async () => {
+      await result.current.connect({ transport: 'webhid' });
+    });
+    await act(async () => {
+      disconnectHandler?.(new Error('device disconnected'));
+    });
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await waitFor(() => expect(result.current.isConnected).toBe(true));
+    expect(mockWebhidOpenConnected).toHaveBeenCalledTimes(1);
+    expect(mockWebusbOpenConnected).toHaveBeenCalledTimes(1);
   });
 
   it('signTransaction() returns the signature produced by the Str app', async () => {
@@ -186,7 +275,10 @@ describe('useHardwareWallet', () => {
     });
 
     await waitFor(() => expect(signature).not.toBeNull());
-    expect(mockSignTransaction).toHaveBeenCalledWith(DEFAULT_PATH, 'AAAA...tx...');
+    expect(mockSignTransaction).toHaveBeenCalledWith(
+      DEFAULT_PATH,
+      Buffer.from('AAAA...tx...', 'base64')
+    );
     expect(signature).toBe('signature-bytes');
   });
 
@@ -219,7 +311,7 @@ describe('useHardwareWallet', () => {
 
     await waitFor(() => expect(signature).not.toBeNull());
     expect(signature).toBe('sig');
-    expect(mockSignTransaction).toHaveBeenCalledWith(DEFAULT_PATH, expect.any(String));
+    expect(mockSignTransaction).toHaveBeenCalledWith(DEFAULT_PATH, expect.any(Buffer));
   });
 
   it('signPersonalMessage() fails gracefully when no wallet is connected', async () => {

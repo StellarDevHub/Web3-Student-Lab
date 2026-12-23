@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ConnectionStatus,
-  ResilientWebSocketClient,
-  WebSocketMessage,
   getWebSocketClient,
+  type ConnectionStatus,
+  type ResilientWebSocketClient,
+  type WebSocketMessage,
 } from '@/lib/websocket';
+import { getPublicEnv } from '@/lib/env';
+import { useAuthStore } from '@/stores/authStore';
 import { getSessionBroadcastManager } from '@/services/session/broadcastSync';
 import { getStoredSessionToken } from '@/lib/credentialStorage';
 
@@ -24,6 +26,7 @@ export interface UseWebSocketOptions {
 
 export const useWebSocket = (urlOrOptions?: string | UseWebSocketOptions) => {
   const options = typeof urlOrOptions === 'string' ? { url: urlOrOptions } : (urlOrOptions ?? {});
+  const authToken = useAuthStore((state) => state.token);
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
   const [isConnected, setIsConnected] = useState(false);
   const [lastMessage, setLastMessage] = useState<WebSocketMessage | null>(null);
@@ -33,13 +36,14 @@ export const useWebSocket = (urlOrOptions?: string | UseWebSocketOptions) => {
 
   const sendMessage = useCallback((type: string, data: unknown) => {
     const client = clientRef.current;
-    if (!client) return;
-    client.send(JSON.stringify({ type, data, timestamp: new Date().toISOString() }));
+    if (!client) return false;
+    const sent = client.send(type, data);
     setBufferedCount(client.getBufferedCount());
+    return sent;
   }, []);
 
-  const subscribe = useCallback((channel: string) => {
-    clientRef.current?.subscribe(channel);
+  const subscribe = useCallback((channel: string, payload?: Record<string, unknown>) => {
+    clientRef.current?.subscribe(channel, payload);
   }, []);
 
   const unsubscribe = useCallback((channel: string) => {
@@ -57,94 +61,67 @@ export const useWebSocket = (urlOrOptions?: string | UseWebSocketOptions) => {
   useEffect(() => {
     let active = true;
     let cleanup = () => {};
-    const initialize = async () => {
-      const token = options.token ?? (await getStoredSessionToken());
-      if (!token || !active) return;
 
-      const url = options.url || process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8080';
+    const initialize = async () => {
+      const token =
+        options.token !== undefined ? options.token : (authToken ?? (await getStoredSessionToken()));
+      if (!active) return;
+      if (!token) {
+        clientRef.current?.setToken(null);
+        clientRef.current?.disconnect();
+        clientRef.current = null;
+        setStatus('disconnected');
+        setIsConnected(false);
+        return;
+      }
+
       const client = getWebSocketClient({
-        url,
-        ...(options.heartbeatIntervalMs !== undefined
-          ? { heartbeatInterval: options.heartbeatIntervalMs }
-          : {}),
-        ...(options.heartbeatTimeoutMs !== undefined
-          ? { heartbeatTimeout: options.heartbeatTimeoutMs }
-          : {}),
-        ...(options.maxReconnectAttempts !== undefined
-          ? { maxReconnectAttempts: options.maxReconnectAttempts }
-          : {}),
-        ...(options.baseReconnectDelayMs !== undefined
-          ? { reconnectBaseDelay: options.baseReconnectDelayMs }
-          : {}),
-        ...(options.maxReconnectDelayMs !== undefined
-          ? { reconnectMaxDelay: options.maxReconnectDelayMs }
-          : {}),
-        ...(options.maxBufferSize !== undefined ? { maxBufferSize: options.maxBufferSize } : {}),
+        url: options.url ?? getPublicEnv().wsUrl,
+        token,
+        maxReconnectAttempts: options.maxReconnectAttempts,
+        baseReconnectDelayMs: options.baseReconnectDelayMs,
+        maxReconnectDelayMs: options.maxReconnectDelayMs,
+        maxBufferSize: options.maxBufferSize,
       });
       clientRef.current = client;
 
-      const toConnectionStatus = (nextStatus: string): ConnectionStatus => {
-        if (nextStatus === 'open') return 'connected';
-        if (nextStatus === 'connecting') return 'connecting';
-        if (nextStatus === 'reconnecting') return 'reconnecting';
-        return 'disconnected';
-      };
-      const unsubscribeStatus = client.on('status', (nextStatus) => {
-        const nextConnectionStatus = toConnectionStatus(nextStatus);
-        setStatus(nextConnectionStatus);
-        setIsConnected(nextConnectionStatus === 'connected');
+      const unsubscribeStatus = client.onStatusChange((nextStatus) => {
+        setStatus(nextStatus);
+        setIsConnected(nextStatus === 'connected');
       });
-      const unsubscribeMessage = client.on('message', (data, event) => {
-        let parsed: unknown = data;
-        if (typeof data === 'string') {
-          try {
-            parsed = JSON.parse(data);
-          } catch {
-            parsed = data;
-          }
-        }
-        const message =
-          parsed && typeof parsed === 'object' ? (parsed as Partial<WebSocketMessage>) : {};
-        setLastMessage({
-          type: typeof message.type === 'string' ? message.type : 'message',
-          data: 'data' in message ? message.data : parsed,
-          timestamp:
-            typeof message.timestamp === 'string' ? message.timestamp : event.timeStamp.toString(),
-        });
-        setBufferedCount(client.getBufferedCount());
-      });
-      const unsubscribeError = client.on('error', (event) => {
-        setError(event instanceof Error ? event.message : 'WebSocket connection failed');
-      });
+      const unsubscribeMessage = client.onMessage(setLastMessage);
+      const unsubscribeError = client.onError((nextError) => setError(nextError.message));
+      const unsubscribeQueue = client.onQueueChange(setBufferedCount);
+      const channels = options.channels ?? [];
+      channels.forEach((channel) => client.retainSubscription(channel));
 
-      options.channels?.forEach((channel) => client.subscribe(channel));
-      const connectIfAllowed = () => {
-        if (options.preventDuplicateTabs) {
-          if (getSessionBroadcastManager().isLeader()) {
-            client.connect();
-          } else {
-            client.disconnect();
-          }
-        } else if (options.autoConnect ?? true) {
-          client.connect();
-        }
-      };
-      connectIfAllowed();
+      setStatus(client.getStatus());
+      setIsConnected(client.getStatus() === 'connected');
+      setBufferedCount(client.getBufferedCount());
+      client.refreshQueueCount();
 
-      let unsubscribeLeadership: (() => void) | undefined;
-      if (options.preventDuplicateTabs) {
-        unsubscribeLeadership = getSessionBroadcastManager().onLeadershipChange((isLeader) => {
-          if (isLeader) client.connect();
-          else client.disconnect();
-        });
-      }
+      const shouldConnect = options.autoConnect ?? true;
+      const broadcastManager = options.preventDuplicateTabs
+        ? getSessionBroadcastManager()
+        : null;
+      if (shouldConnect && (!broadcastManager || broadcastManager.isLeader())) client.connect();
+
+      const unsubscribeLeadership =
+        broadcastManager && shouldConnect
+          ? broadcastManager.onLeadershipChange((isLeader) => {
+              if (isLeader) client.connect();
+              else client.disconnect();
+            })
+          : undefined;
 
       cleanup = () => {
+        channels.forEach((channel) => client.releaseSubscription(channel));
         unsubscribeStatus();
         unsubscribeMessage();
         unsubscribeError();
+        unsubscribeQueue();
         unsubscribeLeadership?.();
-        clientRef.current = null;
+        if (clientRef.current === client) clientRef.current = null;
       };
     };
 
@@ -162,6 +139,7 @@ export const useWebSocket = (urlOrOptions?: string | UseWebSocketOptions) => {
   }, [
     options.token,
     options.url,
+    authToken,
     options.autoConnect,
     options.preventDuplicateTabs,
     options.channels?.join(','),
