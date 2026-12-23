@@ -292,66 +292,20 @@ export const register = async (data: RegisterRequest): Promise<any> => {
   const normalizedWalletAddress = walletAddress?.trim() || null;
 
   // Use transaction with pessimistic locking to prevent race conditions
-  const result = await prisma.$transaction(
-    async (tx) => {
-      // Check if student already exists with row lock
-      const existingStudent = await tx.student.findUnique({
-        where: { email },
-      });
+  const result = await prisma.$transaction(async (tx) => {
+    // Check if student already exists with row lock
+    const existingStudent = await tx.student.findUnique({
+      where: { email },
+    });
 
-      if (existingStudent) {
-        if (
-          normalizedWalletAddress &&
-          (!existingStudent.walletAddress ||
-            existingStudent.walletAddress === normalizedWalletAddress)
-        ) {
-          // Lock the row for update to prevent concurrent modifications
-          const lockedStudent = await tx.student.findUnique({
-            where: { id: existingStudent.id },
-          });
+    if (existingStudent) {
+      throw new Error('Student with this email already exists');
+    }
 
-          if (!lockedStudent) {
-            throw new Error('Student not found during update');
-          }
-
-          const linkedStudent = await tx.student.update({
-            where: { id: existingStudent.id },
-            data: {
-              firstName,
-              lastName,
-              walletAddress: normalizedWalletAddress,
-            },
-          });
-
-          return { student: linkedStudent, isUpdate: true };
-        }
-
-        throw new Error('Student with this email already exists');
-      }
-
-      // If wallet address is provided, check if it's already in use with row lock
-      if (normalizedWalletAddress) {
-        const existingWalletStudent = await tx.student.findUnique({
-          where: { walletAddress: normalizedWalletAddress },
-        });
-
-        if (existingWalletStudent) {
-          throw new Error('This wallet is already linked to another profile');
-        }
-      }
-
-      // Hash the password
-      const hashedPassword = await hashPassword(password);
-
-      // Create the student
-      const student = await tx.student.create({
-        data: {
-          email,
-          password: hashedPassword,
-          firstName,
-          lastName,
-          walletAddress: normalizedWalletAddress,
-        },
+    // If wallet address is provided, check if it's already in use with row lock
+    if (normalizedWalletAddress) {
+      const existingWalletStudent = await tx.student.findUnique({
+        where: { walletAddress: normalizedWalletAddress },
       });
 
       return { student, isUpdate: false };
@@ -359,7 +313,25 @@ export const register = async (data: RegisterRequest): Promise<any> => {
     {
       isolationLevel: 'Serializable',
     }
-  );
+
+    // Hash the password
+    const hashedPassword = await hashPassword(password);
+
+    // Create the student
+    const student = await tx.student.create({
+      data: {
+        email,
+        password: hashedPassword,
+        firstName,
+        lastName,
+        walletAddress: normalizedWalletAddress,
+      },
+    });
+
+    return { student };
+  }, {
+    isolationLevel: 'Serializable',
+  });
 
   // Generate tokens
   const payload: TokenPayload = { userId: result.student.id };
