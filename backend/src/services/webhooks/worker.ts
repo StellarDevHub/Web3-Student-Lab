@@ -1,4 +1,5 @@
 import type { Job } from 'bullmq';
+import { isIP } from 'net';
 import logger from '../../utils/logger.js';
 import {
   endpointCircuitBreaker,
@@ -13,11 +14,19 @@ import type { WebhookDeliveryJobData } from './types.js';
 import { recordDeliveryState } from './dispatcher.js';
 
 const requestTimeoutMs = Number(process.env.WEBHOOK_REQUEST_TIMEOUT_MS || '5000');
+const isProduction = process.env.NODE_ENV === 'production';
 
 export class PermanentWebhookDeliveryError extends Error {
   constructor(message: string, public readonly statusCode?: number) {
     super(message);
     this.name = 'PermanentWebhookDeliveryError';
+  }
+}
+
+export class SsrfBlockedError extends PermanentWebhookDeliveryError {
+  constructor(url: string, reason: string) {
+    super(`SSRF blocked: ${url} — ${reason}`);
+    this.name = 'SsrfBlockedError';
   }
 }
 
@@ -44,6 +53,98 @@ const createAbortController = (timeoutMs: number): { controller: AbortController
   return { controller, timer };
 };
 
+/**
+ * Returns true if the given IPv4 or IPv6 address is in a private/reserved range:
+ * loopback, RFC1918, link-local, or ULA.
+ */
+export function isPrivateOrReservedIp(ip: string): boolean {
+  // Strip IPv6 brackets
+  const addr = ip.replace(/^\[|\]$/g, '');
+
+  // IPv6 loopback / ULA / link-local
+  if (isIP(addr) === 6) {
+    if (addr === '::1') return true;
+    const lower = addr.toLowerCase();
+    // Link-local: fe80::/10
+    if (lower.startsWith('fe80')) return true;
+    // ULA: fc00::/7 (fc** and fd**)
+    if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
+    return false;
+  }
+
+  // IPv4
+  const parts = addr.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((p) => isNaN(p))) return false;
+  const [a, b] = parts;
+
+  // 127.0.0.0/8 (loopback)
+  if (a === 127) return true;
+  // 10.0.0.0/8
+  if (a === 10) return true;
+  // 172.16.0.0/12
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  // 192.168.0.0/16
+  if (a === 192 && b === 168) return true;
+  // 169.254.0.0/16 (link-local / AWS metadata)
+  if (a === 169 && b === 254) return true;
+  // 100.64.0.0/10 (CGNAT)
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  // 0.0.0.0/8
+  if (a === 0) return true;
+
+  return false;
+}
+
+/**
+ * Validate a webhook destination URL against SSRF rules.
+ * - In production: only https: is allowed.
+ * - Hostname must resolve to a public IP (checked via DNS).
+ * - Redirects are disabled (redirect: 'error') so a redirect to an internal
+ *   IP cannot bypass the check.
+ */
+export async function validateWebhookUrl(urlString: string): Promise<void> {
+  let parsed: URL;
+  try {
+    parsed = new URL(urlString);
+  } catch {
+    throw new SsrfBlockedError(urlString, 'invalid URL');
+  }
+
+  if (isProduction && parsed.protocol !== 'https:') {
+    throw new SsrfBlockedError(urlString, 'only https: is allowed in production');
+  }
+
+  const hostname = parsed.hostname;
+
+  // Reject bare IP addresses that are private/reserved.
+  if (isIP(hostname) !== 0) {
+    if (isPrivateOrReservedIp(hostname)) {
+      throw new SsrfBlockedError(urlString, `IP address ${hostname} is in a private/reserved range`);
+    }
+    return; // Public IP — allow
+  }
+
+  // DNS resolution to catch DNS rebinding and internal hostnames.
+  try {
+    const { promises: dns } = await import('dns');
+    const addresses = await dns.lookup(hostname, { all: true });
+    for (const { address } of addresses) {
+      if (isPrivateOrReservedIp(address)) {
+        throw new SsrfBlockedError(
+          urlString,
+          `hostname ${hostname} resolves to private/reserved IP ${address}`
+        );
+      }
+    }
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) throw err;
+    // DNS failure — block to fail closed in production, allow in dev.
+    if (isProduction) {
+      throw new SsrfBlockedError(urlString, `DNS resolution failed: ${(err as Error).message}`);
+    }
+  }
+}
+
 export const deliverWebhook = async (
   job: Job<WebhookDeliveryJobData>
 ): Promise<{ statusCode: number; deliveryId: string }> => {
@@ -55,6 +156,9 @@ export const deliverWebhook = async (
 
   const { destination } = job.data;
   const attempt = (job.attemptsMade ?? 0) + 1;
+
+  // SSRF check before any network connection.
+  await validateWebhookUrl(destination.url);
 
   const permission = endpointCircuitBreaker.canDeliver(destination);
   if (!permission.allowed) {
@@ -88,9 +192,10 @@ export const deliverWebhook = async (
       },
       body: serializedPayload,
       signal: controller.signal,
-    });
+      // Disable redirects to prevent redirect-based SSRF.
+      redirect: 'error',
+    } as RequestInit);
   } catch (error) {
-    // Network errors and timeouts count towards the endpoint's 5xx streak.
     const message = error instanceof Error ? error.message : String(error);
     endpointCircuitBreaker.recordServerError(destination, { error: message });
     webhookDeliveryLog.record(job.data, {
@@ -118,48 +223,41 @@ export const deliverWebhook = async (
       nextRetryAt: undefined,
     });
     recordDeliveryState(
-      job.data.idempotencyKey ?? `${job.data.event.id}:${destination.url}`,
+      job.data.idempotencyKey,
       'delivered',
       job.data.deliveryId,
       job.data.event,
       destination,
-      { attemptsMade: job.attemptsMade }
+      { attemptsMade: attempt }
     );
-    return {
-      statusCode: response.status,
-      deliveryId: job.data.deliveryId,
-    };
+    return { statusCode: response.status, deliveryId: job.data.deliveryId };
   }
 
-  if (response.status >= 500) {
-    endpointCircuitBreaker.recordServerError(destination, { statusCode: response.status });
-  } else {
-    endpointCircuitBreaker.recordClientResponse(destination, response.status);
-  }
+  const statusCode = response.status;
+  const responseText = await response.text().catch(() => '');
 
-  if (!isRetryableStatusCode(response.status)) {
-    const errorMessage = `Webhook delivery rejected with status ${response.status}`;
+  if (!isRetryableStatusCode(statusCode)) {
+    endpointCircuitBreaker.recordSuccess(destination, statusCode);
     webhookDeliveryLog.record(job.data, {
       status: 'failed',
       attempts: attempt,
       lastAttemptAt: timestamp,
-      lastStatusCode: response.status,
-      lastError: errorMessage,
+      lastStatusCode: statusCode,
+      lastError: `HTTP ${statusCode}: ${responseText.slice(0, 200)}`,
     });
     throw new PermanentWebhookDeliveryError(
-      errorMessage,
-      response.status
+      `Non-retryable HTTP ${statusCode} from ${destination.url}`,
+      statusCode
     );
   }
 
-  const responseBody = await response.text().catch(() => '');
-  const errorMessage = `Retryable webhook delivery failure (${response.status}): ${responseBody || response.statusText}`;
+  endpointCircuitBreaker.recordServerError(destination, { statusCode });
   webhookDeliveryLog.record(job.data, {
     status: 'retrying',
     attempts: attempt,
     lastAttemptAt: timestamp,
-    lastStatusCode: response.status,
-    lastError: errorMessage,
+    lastStatusCode: statusCode,
+    lastError: `HTTP ${statusCode}: ${responseText.slice(0, 200)}`,
   });
-  throw new Error(errorMessage);
+  throw new Error(`Retryable HTTP ${statusCode} from ${destination.url}`);
 };
