@@ -15,6 +15,8 @@ import {
 } from '../services/webhookDispatcher.js';
 import logger from '../utils/logger.js';
 import { idempotency } from '../middleware/idempotency.js';
+import { authenticateToken } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/admin.js';
 
 const router: ReturnType<typeof Router> = Router();
 
@@ -59,14 +61,12 @@ router.get('/health', async (_req: Request, res: Response) => {
   });
 });
 
-// GET /deliveries — delivery log inspection for the admin dashboard.
-// Returns recent webhook delivery attempts (in-memory rolling window),
-// optionally filtered by destination URL or event type.
-router.get('/deliveries', async (req: Request, res: Response) => {
+// GET /deliveries — requires authentication + admin role.
+router.get('/deliveries', authenticateToken as any, requireAdmin as any, async (req: Request, res: Response) => {
   try {
     const { url, event, state, limit } = req.query;
 
-    let deliveries = getDeliveryHistory();
+    let deliveries = await getDeliveryHistory();
 
     if (typeof url === 'string' && url.length > 0) {
       deliveries = deliveries.filter((d) => d.destinationUrl.includes(url));
@@ -102,7 +102,11 @@ router.post(['/stellar', '/horizon'], async (req: Request, res: Response) => {
   try {
     const signature = req.header('x-stellar-signature') || req.header('x-webhook-signature') || '';
     const timestamp = req.header('x-stellar-timestamp') || req.header('x-webhook-timestamp') || '';
-    const rawPayload = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+    const rawPayload = (req as any).rawBody
+      ? (req as any).rawBody.toString('utf8')
+      : typeof req.body === 'string'
+        ? req.body
+        : JSON.stringify(req.body);
     const secret = getStellarWebhookSecret();
 
     if (!signature || !timestamp) {
@@ -134,20 +138,21 @@ router.post(['/ingest', '/dispatch'], idempotency(), async (req: Request, res: R
   try {
     const timestamp = req.header('x-webhook-timestamp') || '';
     const signature = req.header('x-webhook-signature') || '';
-    const sha256Signature = req.header('x-signature-sha256') || '';
-    const canonicalBody = canonicalizeWebhookPayload(req.body);
+    // Prefer raw bytes for HMAC; fall back to serialised body only when rawBody unavailable.
+    const rawBody = (req as any).rawBody
+      ? (req as any).rawBody.toString('utf8')
+      : canonicalizeWebhookPayload(req.body);
     const secret = getIngestSecret();
 
+    // Only accept timestamped signatures — bare x-signature-sha256 without a
+    // timestamp is replay-vulnerable and is no longer accepted on this endpoint.
     const validTimestamped = signature
-      ? verifyWebhookSignature(canonicalBody, signature, secret, timestamp)
-      : false;
-    const validSha256 = sha256Signature
-      ? verifyWebhookPayloadSignature(canonicalBody, sha256Signature, secret)
+      ? verifyWebhookSignature(rawBody, signature, secret, timestamp)
       : false;
 
-    if (!validTimestamped && !validSha256) {
-      logger.warn('Rejected webhook dispatch request with invalid signature');
-      return res.status(401).json({ error: 'Invalid webhook signature' });
+    if (!validTimestamped) {
+      logger.warn('Rejected webhook dispatch request with invalid or missing timestamped signature');
+      return res.status(401).json({ error: 'Invalid webhook signature or missing timestamp' });
     }
 
     const { event, destinations, metadata } = extractBody(req.body);
@@ -165,10 +170,20 @@ router.post(['/ingest', '/dispatch'], idempotency(), async (req: Request, res: R
   }
 });
 
-// GET /subscriptions - Get all subscriptions
-router.get('/subscriptions', async (req: Request, res: Response) => {
+// GET /subscriptions - requires authentication + admin role; never exposes secret field.
+router.get('/subscriptions', authenticateToken as any, requireAdmin as any, async (req: Request, res: Response) => {
   try {
-    const subscriptions = await prisma.webhookSubscription.findMany();
+    const subscriptions = await prisma.webhookSubscription.findMany({
+      select: {
+        id: true,
+        url: true,
+        events: true,
+        active: true,
+        createdAt: true,
+        updatedAt: true,
+        // secret is intentionally omitted
+      },
+    });
     return res.json(subscriptions);
   } catch (error) {
     logger.error('Failed to get webhook subscriptions:', error);
@@ -176,8 +191,8 @@ router.get('/subscriptions', async (req: Request, res: Response) => {
   }
 });
 
-// POST /subscriptions - Create a new subscription
-router.post('/subscriptions', idempotency(), async (req: Request, res: Response) => {
+// POST /subscriptions - requires authentication + admin role.
+router.post('/subscriptions', authenticateToken as any, requireAdmin as any, idempotency(), async (req: Request, res: Response) => {
   try {
     const { url, secret, events, active } = req.body;
 
@@ -185,7 +200,7 @@ router.post('/subscriptions', idempotency(), async (req: Request, res: Response)
       return res.status(400).json({ error: 'Invalid subscription URL' });
     }
 
-    if (!events || !Array.isArray(events) || events.length === 0 || !events.every(e => typeof e === 'string')) {
+    if (!events || !Array.isArray(events) || events.length === 0 || !events.every((e: unknown) => typeof e === 'string')) {
       return res.status(400).json({ error: 'Events must be a non-empty array of strings' });
     }
 
@@ -195,6 +210,16 @@ router.post('/subscriptions', idempotency(), async (req: Request, res: Response)
         secret: secret || null,
         events: events as any,
         active: active !== undefined ? Boolean(active) : true,
+      },
+      select: {
+        id: true,
+        url: true,
+        events: true,
+        active: true,
+        createdAt: true,
+        updatedAt: true,
+        // Return secret only on creation so callers can store it.
+        secret: true,
       },
     });
 
@@ -208,14 +233,13 @@ router.post('/subscriptions', idempotency(), async (req: Request, res: Response)
   }
 });
 
-// DELETE /subscriptions/:id - Delete a subscription
-router.delete('/subscriptions/:id', async (req: Request, res: Response) => {
+// DELETE /subscriptions/:id - requires authentication + admin role.
+router.delete('/subscriptions/:id', authenticateToken as any, requireAdmin as any, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     if (!id || typeof id !== 'string') {
       return res.status(400).json({ error: 'Invalid subscription ID' });
     }
-
 
     const exists = await prisma.webhookSubscription.findUnique({
       where: { id },
