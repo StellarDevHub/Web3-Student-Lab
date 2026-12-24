@@ -1,5 +1,7 @@
+import crypto from 'node:crypto';
 import request from 'supertest';
 import { app } from '../src/index.js';
+import { generateNonce } from '../src/auth/web3.service.js';
 import prisma from '../src/db/index.js';
 
 // Check if database is available before running tests
@@ -269,5 +271,22 @@ describeOrSkip('Auth Module Integration Tests', () => {
         .set('Cookie', cookies || [])
         .expect(401);
     });
+  });
+});
+
+describe('Web3 Nonce CSPRNG Unit Tests (BE-104)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('generates >= 256-bit nonces via crypto.randomBytes(32) without Math.random()', () => {
+    const randomBytesSpy = jest.spyOn(crypto, 'randomBytes');
+    const mathRandomSpy = jest.spyOn(Math, 'random');
+
+    const nonce = generateNonce();
+
+    expect(randomBytesSpy).toHaveBeenCalledWith(32);
+    expect(mathRandomSpy).not.toHaveBeenCalled();
+    expect(Buffer.from(nonce, 'hex').byteLength * 8).toBeGreaterThanOrEqual(256);
   });
 });
