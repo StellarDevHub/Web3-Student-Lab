@@ -41,6 +41,28 @@ export const getRefreshTokenSecret = (): string => getTokenSecrets('REFRESH_TOKE
 const ACCESS_TOKEN_EXPIRY = '15m';
 const REFRESH_TOKEN_EXPIRY_DAYS = 7;
 export const ROTATION_GRACE_PERIOD_MS = 10_000; // 10 seconds
+export const getUserFamiliesKey = (userId: string): string => `rt:user_families:${userId}`;
+
+const persistActiveFamilyAtomically = async (
+  redis: any,
+  familyKey: string,
+  familyState: TokenFamilyState,
+  ttlSeconds: number
+): Promise<void> => {
+  const userSetKey = getUserFamiliesKey(familyState.userId);
+  const serialized = JSON.stringify(familyState);
+  const tx = typeof redis.multi === 'function' ? redis.multi() : typeof redis.pipeline === 'function' ? redis.pipeline() : null;
+  if (tx && typeof tx.set === 'function' && typeof tx.sadd === 'function' && typeof tx.expire === 'function') {
+    tx.set(familyKey, serialized, 'EX', ttlSeconds);
+    tx.sadd(userSetKey, familyState.familyId);
+    tx.expire(userSetKey, ttlSeconds);
+    await tx.exec();
+    return;
+  }
+  await redis.set(familyKey, serialized, 'EX', ttlSeconds);
+  if (typeof redis.sadd === 'function') await redis.sadd(userSetKey, familyState.familyId);
+  if (typeof redis.expire === 'function') await redis.expire(userSetKey, ttlSeconds);
+};
 
 export interface TokenPayload {
   userId: string;
@@ -110,8 +132,7 @@ export const generateRefreshToken = async (
     const redis = getRedisClient();
     if (redis && typeof redis.set === 'function') {
       const ttlSeconds = REFRESH_TOKEN_EXPIRY_DAYS * 24 * 60 * 60;
-      await redis.set(`rt:fam:${familyId}`, JSON.stringify(familyState), 'EX', ttlSeconds);
-      await redis.set(`rt:u:${payload.userId}:${familyId}`, '1', 'EX', ttlSeconds);
+      await persistActiveFamilyAtomically(redis, `rt:fam:${familyId}`, familyState, ttlSeconds);
     }
   } catch (err) {
     logger.warn('Redis unavailable for refresh token storage:', err);
@@ -345,8 +366,7 @@ export const rotateRefreshToken = async (
         family.lastAccessToken = accessToken;
         family.lastRefreshToken = refreshToken;
 
-        await redis.set(familyKey, JSON.stringify(family), 'EX', ttlSeconds);
-        await redis.set(`rt:u:${family.userId}:${family.familyId}`, '1', 'EX', ttlSeconds);
+        await persistActiveFamilyAtomically(redis, familyKey, family, ttlSeconds);
 
         return { accessToken, refreshToken };
       }
@@ -421,12 +441,11 @@ export const revokeFamily = async (familyId: string): Promise<void> => {
       family.revokedAt = Date.now();
 
       await redis.set(familyKey, JSON.stringify(family), 'EX', ttlSeconds);
-
-      if (userId && typeof redis.del === 'function') {
+      if (userId && typeof redis.srem === 'function') {
         try {
-          await redis.del(`rt:u:${userId}:${familyId}`);
+          await redis.srem(getUserFamiliesKey(userId), familyId);
         } catch {
-          // Non-critical user indexing cleanup failure
+          // Non-critical user set cleanup failure
         }
       }
 
@@ -457,28 +476,26 @@ export const revokeFamily = async (familyId: string): Promise<void> => {
 export const revokeAllUserTokens = async (userId: string): Promise<void> => {
   try {
     const redis = getRedisClient();
-    if (redis && typeof redis.keys === 'function') {
-      const userFamilyKeys = await redis.keys(`rt:u:${userId}:*`);
-      const familyIds: string[] = [];
-
-      for (const key of userFamilyKeys) {
-        const parts = key.split(':');
-        const famId = parts[3] || parts[parts.length - 1];
-        if (famId) {
-          familyIds.push(famId);
-        }
-      }
+    if (redis && typeof redis.smembers === 'function') {
+      const userSetKey = getUserFamiliesKey(userId);
+      const familyIds = await redis.smembers(userSetKey);
+      let allRevoked = true;
 
       for (const familyId of familyIds) {
         try {
           await revokeFamily(familyId);
         } catch (err) {
+          allRevoked = false;
           logger.error(`Failed to revoke family ${familyId} during user token revocation:`, err);
         }
       }
 
-      if (userFamilyKeys.length > 0 && typeof redis.del === 'function') {
-        await redis.del(...userFamilyKeys);
+      if (allRevoked && familyIds.length > 0) {
+        if (typeof redis.unlink === 'function') {
+          await redis.unlink(userSetKey);
+        } else if (typeof redis.del === 'function') {
+          await redis.del(userSetKey);
+        }
       }
     }
   } catch (err) {
