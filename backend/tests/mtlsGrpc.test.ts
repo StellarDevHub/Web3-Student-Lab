@@ -46,7 +46,7 @@ describe('BE-093: Internal gRPC Communication Channel with mTLS', () => {
       },
     });
     const boundPort = await server.start();
-    target = `127.0.0.1:${boundPort}`;
+    target = `localhost:${boundPort}`;
   }, 20_000);
 
   afterAll(async () => {

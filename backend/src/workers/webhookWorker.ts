@@ -11,6 +11,7 @@
 
 import { DelayedError, Job, UnrecoverableError, Worker } from 'bullmq';
 import workerRegistry from '../metrics/WorkerRegistry.js';
+import { shutdownCoordinator } from '../utils/shutdown.js';
 import { enqueueToDLQ } from '../services/dlq.service.js';
 import {
   computeRetryDelayMs,
@@ -193,3 +194,5 @@ export const stopWebhookWorker = async (): Promise<void> => {
   webhookWorker = null;
   workerRegistry.markStopped('webhook-delivery');
 };
+
+shutdownCoordinator.registerWorker(stopWebhookWorker);

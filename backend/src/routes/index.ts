@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import streamsRouter from './streams.routes.js';
 import activityLogRouter from '../dashboard/activityLog.routes.js';
 import dashboardRoutes from '../dashboard/dashboard.routes.js';
 import feedbackRouter from '../feedback/feedback.routes.js';
@@ -104,7 +103,6 @@ router.use('/export', exportRouter);
 router.use('/deploy', deployRouter);
 router.use('/did', didRouter);
 router.use('/identity', identityRouter);
-router.use('/streams', streamsRouter);
 router.use('/sybil', sybilRouter);
 router.use('/webhooks', webhooksRouter);
 router.use('/admin/dlq', adminDLQRouter);

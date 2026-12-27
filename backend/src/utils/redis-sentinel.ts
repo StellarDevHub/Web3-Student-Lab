@@ -39,6 +39,7 @@ export class SentinelConnectionPool {
   private config: SentinelConfig;
   private pool: PoolClient[] = [];
   private sentinelClient: Redis | null = null;
+  private master: Redis | null = null;
 
   constructor(config: SentinelConfig) {
     this.config = { poolSize: 5, ...config };
@@ -91,7 +92,7 @@ export class SentinelConnectionPool {
       this.config.name,
     ) as string[];
 
-    if (!masterInfo || masterInfo.length < 2) {
+    if (!masterInfo || masterInfo.length < 2 || !masterInfo[0] || !masterInfo[1]) {
       throw new Error(`Master "${this.config.name}" not found by Sentinel`);
     }
 
@@ -101,7 +102,7 @@ export class SentinelConnectionPool {
     this.pool = [];
     for (let i = 0; i < this.config.poolSize!; i++) {
       this.pool.push({
-        client: this.createMasterConnection(host, port),
+        client: this.createMasterConnection(host, Number(port)),
         inUse: false,
         lastUsed: Date.now(),
       });
@@ -129,7 +130,7 @@ export class SentinelConnectionPool {
       this.config.name,
     ) as string[];
 
-    if (!masterInfo || masterInfo.length < 2) return;
+    if (!masterInfo || masterInfo.length < 2 || !masterInfo[0] || !masterInfo[1]) return;
 
     const [host, port] = masterInfo;
     const previousMaster = this.master;
@@ -150,7 +151,7 @@ export class SentinelConnectionPool {
 
     for (let i = 0; i < this.config.poolSize!; i++) {
       this.pool.push({
-        client: this.createMasterConnection(host, port),
+        client: this.createMasterConnection(host, Number(port)),
         inUse: false,
         lastUsed: Date.now(),
       });
@@ -182,11 +183,11 @@ export class SentinelConnectionPool {
       'get-master-addr-by-name',
       this.config.name,
     ) as string[];
-    if (!masterInfo || masterInfo.length < 2) {
+    if (!masterInfo || masterInfo.length < 2 || !masterInfo[0] || !masterInfo[1]) {
       throw new Error('No connections available and Sentinel unreachable');
     }
     const [host, port] = masterInfo;
-    return this.createMasterConnection(host, port);
+    return this.createMasterConnection(host, Number(port));
   }
 
   /**

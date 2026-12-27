@@ -31,7 +31,7 @@ export class DistributedCacheManager {
         const callbacks = this.subscribers.get(pattern);
         if (callbacks) {
           for (const cb of callbacks) {
-            cb(payload).catch((err: Error) => {
+            Promise.resolve(cb(payload)).catch((err: Error) => {
               logger.error(`Cache invalidation callback error for ${pattern}:`, err);
             });
           }

@@ -12,8 +12,6 @@ import {
 } from './signature.js';
 import type { WebhookDeliveryJobData } from './types.js';
 import { recordDeliveryState } from './dispatcher.js';
-import workerRegistry from '../../metrics/WorkerRegistry.js';
-import { shutdownCoordinator } from '../../utils/shutdown.js';
 
 const requestTimeoutMs = Number(process.env.WEBHOOK_REQUEST_TIMEOUT_MS || '5000');
 const isProduction = process.env.NODE_ENV === 'production';
@@ -77,7 +75,7 @@ export function isPrivateOrReservedIp(ip: string): boolean {
   // IPv4
   const parts = addr.split('.').map(Number);
   if (parts.length !== 4 || parts.some((p) => isNaN(p))) return false;
-  const [a, b] = parts;
+  const [a, b = 0] = parts;
 
   // 127.0.0.0/8 (loopback)
   if (a === 127) return true;
@@ -225,7 +223,7 @@ export const deliverWebhook = async (
       nextRetryAt: undefined,
     });
     recordDeliveryState(
-      job.data.idempotencyKey,
+      job.data.idempotencyKey ?? job.data.deliveryId,
       'delivered',
       job.data.deliveryId,
       job.data.event,
@@ -263,5 +261,3 @@ export const deliverWebhook = async (
   });
   throw new Error(`Retryable HTTP ${statusCode} from ${destination.url}`);
 };
-
-shutdownCoordinator.registerWorker(stopWebhookWorker);

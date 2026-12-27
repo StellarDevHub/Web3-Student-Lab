@@ -1,5 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import logger from '../../utils/logger.js';
+import { sendEmail } from '../emailService.js';
 import { shutdownCoordinator } from '../../utils/shutdown.js';
 
 const connection = { host: process.env.REDIS_HOST || 'localhost', port: parseInt(process.env.REDIS_PORT || '6379') };

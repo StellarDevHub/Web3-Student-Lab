@@ -8,6 +8,19 @@ overrides:
   dompurify: ^3.5.2
   toml: ^5.0.1
   underscore: ^1.13.9
+  proxy-addr: ^2.0.8
+  cross-spawn: ^7.1.1
+  js-yaml: ^3.15.2
+  fast-uri: ^3.1.7
+  brace-expansion@1: ^1.1.20
+  brace-expansion@2: ^2.1.6
+  brace-expansion@5: ^5.0.11
+  source-map-js: ^1.2.2
+  zod: ^4.6.6
+  body-parser: ^2.4.0
+  ws@7: ^7.5.14
+  ws@8: ^8.23.0
+  es-toolkit: ^1.53.1
 
 allowBuilds:
   '@sentry/cli': true

@@ -4,7 +4,13 @@ import { encryptionMiddleware } from '../middleware/prismaEncryption.js';
 import { getWorkspaceId, isSystemContext, WorkspaceAuthorizationError } from '../middleware/WorkspaceContext.js';
 import logger from '../utils/logger.js';
 import { shutdownCoordinator } from '../utils/shutdown.js';
-import { getDatabaseRoleForOperation } from './requestContext.js';
+import { rowLevelSecurityExtension, withWorkspaceTransaction } from './prismaMiddleware.js';
+import {
+  getDatabaseRoleForOperation,
+  getPreferredReplicaRegion,
+  isReadOperation,
+  pinCurrentSessionToPrimary,
+} from './requestContext.js';
 import { workspaceModels } from './workspaceModels.js';
 
 const globalForPrisma = globalThis as unknown as {

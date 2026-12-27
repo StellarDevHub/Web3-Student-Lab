@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { PubSub } from '../src/graphql/pubSub.js';
+import { PubSub } from '../src/graphql/pubsubBus.js';
 
 describe('GraphQL PubSub', () => {
   it('removes completed subscribers and releases pending reads', async () => {

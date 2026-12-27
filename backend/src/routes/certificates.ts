@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Request, Response, Router } from 'express';
 import { normalizeSorobanDid } from '../auth/auth.service.js';
 import { auditAction } from '../middleware/audit.js';
@@ -107,16 +108,16 @@ router.post(
       try {
         record = await prisma.certificate.create({
           data: {
+            tokenId: randomUUID(),
             studentId,
             courseId,
             certificateHash: certificateHash || null,
             status: 'pending',
-            did: did ? normalizeSorobanDid(did) : null,
+            did: did ? normalizeSorobanDid(did) ?? null : null,
           },
         });
       } catch {
         // Prisma unavailable — use mock
-        const { randomUUID } = await import('crypto');
         record = {
           id: randomUUID(),
           studentId,
@@ -124,7 +125,7 @@ router.post(
           issuedAt: new Date(),
           certificateHash: certificateHash || null,
           status: 'pending',
-          did: did ? normalizeSorobanDid(did) : null,
+          did: did ? normalizeSorobanDid(did) ?? null : null,
         };
         certificates.push(record);
       }
@@ -139,7 +140,9 @@ router.post(
 // GET /api/certificates/:id
 router.get('/:id', async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const routeId = req.params.id;
+    const id = typeof routeId === 'string' ? routeId : undefined;
+    if (!id) return res.status(400).json({ error: 'Certificate id is required' });
 
     let record: any = null;
     try {
@@ -169,7 +172,9 @@ router.put(
   auditAction('certificate.update'),
   async (req: Request, res: Response) => {
     try {
-      const { id } = req.params;
+      const routeId = req.params.id;
+    const id = typeof routeId === 'string' ? routeId : undefined;
+    if (!id) return res.status(400).json({ error: 'Certificate id is required' });
       const { status, certificateHash, did } = req.body;
 
       let record: any = null;
@@ -185,7 +190,14 @@ router.put(
       } catch {
         const idx = certificates.findIndex((c) => c.id === id);
         if (idx === -1) return res.status(404).json({ error: 'Certificate not found' });
-        certificates[idx] = { ...certificates[idx], ...(status ? { status } : {}), ...(certificateHash ? { certificateHash } : {}), ...(did !== undefined ? { did } : {}) };
+        const existing = certificates[idx];
+        if (!existing) return res.status(404).json({ error: 'Certificate not found' });
+        certificates[idx] = {
+          ...existing,
+          ...(status !== undefined ? { status } : {}),
+          ...(certificateHash !== undefined ? { certificateHash } : {}),
+          ...(did !== undefined ? { did: did ? normalizeSorobanDid(did) ?? null : null } : {}),
+        };
         record = certificates[idx];
       }
 
@@ -203,7 +215,9 @@ router.delete(
   auditAction('certificate.delete'),
   async (req: Request, res: Response) => {
     try {
-      const { id } = req.params;
+      const routeId = req.params.id;
+    const id = typeof routeId === 'string' ? routeId : undefined;
+    if (!id) return res.status(400).json({ error: 'Certificate id is required' });
 
       try {
         await prisma.certificate.delete({ where: { id } });
