@@ -1,6 +1,14 @@
 packages:
   - 'frontend'
 
+overrides:
+  axios: ^1.23.0
+  protobufjs: ^7.5.4
+  decode-uri-component: ^0.5.1
+  dompurify: ^3.5.2
+  toml: ^5.0.1
+  underscore: ^1.13.9
+
 allowBuilds:
   '@sentry/cli': true
   blake-hash: true
