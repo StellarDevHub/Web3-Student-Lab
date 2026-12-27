@@ -56,7 +56,6 @@ const ONBOARDING_STEPS: Step[] = [
     content:
       'Finally, deploy your very first smart contract! This will require a transaction signature.',
     placement: 'top',
-    disableBeacon: true,
   },
 ];
 
@@ -177,7 +176,7 @@ export const Web3OnboardingProvider = ({ children }: { children: ReactNode }) =>
         if (index === 3 && !state.hasDeployedContract) {
           return; // Wait for contract deploy
         }
-        const nextIndex = index + (action === ACTIONS.PREV ? -1 : 1);
+        const nextIndex = index + 1;
         setStepIndex(nextIndex);
         await saveStateToBackend({ currentStepIndex: nextIndex });
       } else if (action === ACTIONS.PREV) {

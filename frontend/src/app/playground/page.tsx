@@ -236,12 +236,15 @@ impl HelloContract {
   useEffect(() => {
     const setupPersistence = async () => {
       await syncManager.restoreYDoc(provider.doc, 'playground-main-lab-session');
-      const cleanup = syncManager.attachYDocPersistence(
+      const controller = syncManager.attachYDocPersistence(
         provider.doc,
         'playground-main-lab-session'
       );
       setPendingCount(syncManager.getPendingChanges().length);
-      return cleanup;
+      return async () => {
+        await controller.flush();
+        controller.dispose();
+      };
     };
 
     let cleanupFn: null | (() => Promise<void>) = null;

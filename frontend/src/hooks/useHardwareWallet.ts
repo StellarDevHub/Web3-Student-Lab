@@ -551,12 +551,12 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
         const tx = TransactionBuilder.fromXDR(xdr, Networks.PUBLIC);
         const signatureBase = tx.signatureBase();
         const result = await withTimeout(
-          app.signTransaction(path, Buffer.from(xdr, 'base64')),
+          app.signTransaction(path, Buffer.from(signatureBase)),
           SIGN_TIMEOUT_MS,
           'Signing timed out. Please confirm on the device within 60 seconds.'
         );
         setDevicePrompt(null);
-        return null;
+        return normalizeSignature(result);
       } catch (err) {
         console.error('[HardwareWallet] signTransaction failed', err);
         setError('Signing failed');
@@ -564,7 +564,8 @@ export const useHardwareWallet = (): UseHardwareWalletResult => {
       } finally {
         setIsBusy(false);
       }
-    }
+    },
+    [transport, derivationPath]
   );
 
   // Legacy Ethereum personal message signing — kept for backward compat, now routes via Str if connected

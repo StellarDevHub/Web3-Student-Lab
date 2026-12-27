@@ -69,6 +69,10 @@ const nextConfig: NextConfig = {
 
     // Client-only: server bundles are not shipped to the browser (FE-050).
     if (!isServer) {
+      // WABT's generated module contains a Node-only fs branch. Its worker
+      // runtime uses fetch/XHR, so make the unavailable browser builtin explicit.
+      config.resolve.fallback = { ...config.resolve.fallback, fs: false };
+
       // Records which heavy libraries end up in initial vs async chunks so
       // `npm run check:bundle` can fail the build on a regression (FE-076).
       if (!dev) config.plugins.push(new HeavyModulesManifestPlugin());

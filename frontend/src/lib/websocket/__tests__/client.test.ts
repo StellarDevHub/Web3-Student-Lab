@@ -33,7 +33,7 @@ class MockSocket {
   }
 
   emit(event: string, ...args: unknown[]) {
-    this.emitted.push([event, ...args]);
+    this.emitted.push([event, args[0]]);
     return this;
   }
 

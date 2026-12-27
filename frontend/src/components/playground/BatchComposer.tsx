@@ -181,7 +181,7 @@ export default function BatchComposer({
       memo: { type: 'none' },
       timeoutSeconds: 180,
       operations: operations.map((op) => {
-        const { id: _id, label: _label, ...rest } = op;
+        const { label: _label, ...rest } = op;
         return rest;
       }),
     };

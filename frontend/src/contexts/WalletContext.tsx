@@ -188,9 +188,7 @@ const freighterAdapter: WalletProvider = {
   },
   checkConnection: async () => {
     const injected = resolveInjectedFreighter();
-    const status = injected?.isConnected
-      ? await injected.isConnected()
-      : await isFreighterConnected();
+    const status = injected?.isConnected ? await injected.isConnected() : false;
     const connected = typeof status === 'boolean' ? status : status.isConnected;
     return connected ? freighterAdapter.getPublicKey() : null;
   },
