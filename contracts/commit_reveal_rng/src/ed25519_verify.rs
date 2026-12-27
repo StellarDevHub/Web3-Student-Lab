@@ -17,13 +17,11 @@ impl Ed25519Verifier {
     /// Panics if `public_key` is all zeros, the signature is invalid, or the
     /// signature does not match `public_key`.
     #[inline]
-    pub fn verify(
-        env: &Env,
-        public_key: &BytesN<32>,
-        message: &Bytes,
-        signature: &BytesN<64>,
-    ) {
-        assert!(!Self::is_zero_key(public_key), "ed25519 public key cannot be zero");
+    pub fn verify(env: &Env, public_key: &BytesN<32>, message: &Bytes, signature: &BytesN<64>) {
+        assert!(
+            !Self::is_zero_key(public_key),
+            "ed25519 public key cannot be zero"
+        );
         env.crypto().ed25519_verify(public_key, message, signature);
     }
 

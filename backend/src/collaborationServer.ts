@@ -6,7 +6,10 @@ import { YjsDocumentManager } from './services/yjsDocumentManager.js';
 const port = process.env.WS_PORT || 1234;
 const HEARTBEAT_INTERVAL_MS = parseInt(process.env.WS_HEARTBEAT_INTERVAL_MS || '30000', 10);
 const HEARTBEAT_TIMEOUT_MS = 5_000;
-const MAX_PAYLOAD_BYTES = parseInt(process.env.WS_MAX_PAYLOAD_BYTES || String(10 * 1024 * 1024), 10);
+const MAX_PAYLOAD_BYTES = parseInt(
+  process.env.WS_MAX_PAYLOAD_BYTES || String(10 * 1024 * 1024),
+  10
+);
 const ROOM_NAME_PATTERN = /^[\w\-.:/]{1,200}$/;
 
 const documents = new YjsDocumentManager();
@@ -31,7 +34,11 @@ const server = http.createServer((request, response) => {
 
 // perMessageDeflate is disabled: Yjs updates are already compact binary and
 // per-socket zlib contexts dominate memory at thousands of connections.
-const wss = new WebSocketServer({ server, perMessageDeflate: false, maxPayload: MAX_PAYLOAD_BYTES });
+const wss = new WebSocketServer({
+  server,
+  perMessageDeflate: false,
+  maxPayload: MAX_PAYLOAD_BYTES,
+});
 
 wss.on('connection', (conn: WebSocket, req) => {
   const url = new URL(req?.url || '/', `http://${req?.headers.host || 'localhost'}`);
@@ -66,40 +73,25 @@ const heartbeat = setInterval(() => {
       conn.terminate();
     }, HEARTBEAT_TIMEOUT_MS);
 
-  const onMessage = (message: Buffer | ArrayBuffer | Buffer[]) => {
-    // Relay room synchronization messages to all room peers
-    room.clients.forEach((client) => {
-      if (client !== conn && client.readyState === WebSocket.OPEN) {
-        client.send(message);
-      }
-    });
-  };
+    conn.once('pong', onPong);
+    conn.once('close', cleanup);
+    conn.ping();
+  });
+}, HEARTBEAT_INTERVAL_MS);
 
-  let cleanedUp = false;
-  const cleanup = () => {
-    if (cleanedUp) return;
-    cleanedUp = true;
-    conn.off('message', onMessage);
-    conn.off('close', cleanup);
-    conn.off('error', onError);
-    if (!room.clients.delete(conn)) return;
-    if (room.clients.size === 0) {
-      roomPresenceMap.delete(roomName);
-    } else {
-      broadcastPresence();
-    }
-  };
+documents.startSnapshotting();
 
-  const onError = (err: Error) => {
-    console.error(`WebSocket error in room ${roomName}:`, err);
-    cleanup();
-    conn.close();
-  };
+const shutdown = async (signal: string) => {
+  console.log(`Collaboration server received ${signal}, flushing documents...`);
+  clearInterval(heartbeat);
+  wss.clients.forEach((conn) => conn.close(1001, 'server shutting down'));
+  server.close();
+  await documents.shutdown();
+  process.exit(0);
+};
 
-  conn.on('message', onMessage);
-  conn.on('close', cleanup);
-  conn.on('error', onError);
-});
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
 
 server.listen(port, () => {
   console.log(`Collaboration server running on port ${port}`);

@@ -292,46 +292,48 @@ export const register = async (data: RegisterRequest): Promise<any> => {
   const normalizedWalletAddress = walletAddress?.trim() || null;
 
   // Use transaction with pessimistic locking to prevent race conditions
-  const result = await prisma.$transaction(async (tx) => {
-    // Check if student already exists with row lock
-    const existingStudent = await tx.student.findUnique({
-      where: { email },
-    });
-
-    if (existingStudent) {
-      throw new Error('Student with this email already exists');
-    }
-
-    // If wallet address is provided, check if it's already in use with row lock
-    if (normalizedWalletAddress) {
-      const existingWalletStudent = await tx.student.findUnique({
-        where: { walletAddress: normalizedWalletAddress },
+  const result = await prisma.$transaction(
+    async (tx) => {
+      // Check if student already exists with row lock
+      const existingStudent = await tx.student.findUnique({
+        where: { email },
       });
 
-      return { student, isUpdate: false };
+      if (existingStudent) {
+        throw new Error('Student with this email already exists');
+      }
+
+      // If wallet address is provided, check if it's already in use with row lock
+      if (normalizedWalletAddress) {
+        const existingWalletStudent = await tx.student.findUnique({
+          where: { walletAddress: normalizedWalletAddress },
+        });
+
+        if (existingWalletStudent) {
+          throw new Error('Wallet address is already in use');
+        }
+      }
+
+      // Hash the password
+      const hashedPassword = await hashPassword(password);
+
+      // Create the student
+      const student = await tx.student.create({
+        data: {
+          email,
+          password: hashedPassword,
+          firstName,
+          lastName,
+          walletAddress: normalizedWalletAddress,
+        },
+      });
+
+      return { student };
     },
     {
       isolationLevel: 'Serializable',
     }
-
-    // Hash the password
-    const hashedPassword = await hashPassword(password);
-
-    // Create the student
-    const student = await tx.student.create({
-      data: {
-        email,
-        password: hashedPassword,
-        firstName,
-        lastName,
-        walletAddress: normalizedWalletAddress,
-      },
-    });
-
-    return { student };
-  }, {
-    isolationLevel: 'Serializable',
-  });
+  );
 
   // Generate tokens
   const payload: TokenPayload = { userId: result.student.id };

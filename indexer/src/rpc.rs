@@ -87,20 +87,17 @@ impl RpcClient {
                 params["pagination"]["cursor"] = serde_json::Value::from(cursor.clone());
             }
 
-            let resp: RpcResponse<GetEventsResult> = self
-                .post("getEvents", params)
-                .await
-                .context("getEvents")?;
+            let resp: RpcResponse<GetEventsResult> =
+                self.post("getEvents", params).await.context("getEvents")?;
             let page = resp.result.events;
             if page.is_empty() {
                 break;
             }
 
             let page_len = page.len();
-            let next_cursor = page
-                .last()
-                .map(|event| event.id.clone())
-                .ok_or_else(|| anyhow!("getEvents returned a non-empty page without an event id"))?;
+            let next_cursor = page.last().map(|event| event.id.clone()).ok_or_else(|| {
+                anyhow!("getEvents returned a non-empty page without an event id")
+            })?;
             if !seen_cursors.insert(next_cursor.clone()) {
                 return Err(anyhow!("getEvents pagination cursor did not advance"));
             }
@@ -317,7 +314,10 @@ impl Poller {
                     sleep(self.cfg.poll_interval).await;
                 }
                 Ok(PollStep::Reorganized { fork_ledger }) => {
-                    warn!(fork_ledger, "ledger fork detected; rolled back invalidated events");
+                    warn!(
+                        fork_ledger,
+                        "ledger fork detected; rolled back invalidated events"
+                    );
                     backoff = Duration::from_secs(2);
                     sleep(Duration::from_millis(200)).await;
                 }
@@ -337,18 +337,16 @@ impl Poller {
         }
     }
 
-    async fn poll_once(
-        &self,
-        client: &RpcClient,
-        use_start_override: bool,
-    ) -> Result<PollStep> {
+    async fn poll_once(&self, client: &RpcClient, use_start_override: bool) -> Result<PollStep> {
         let cursor = match (self.cfg.start_ledger_override, use_start_override) {
             (Some(forced), true) => Cursor {
                 last_ledger: forced.saturating_sub(1),
                 override_active: true,
             },
             _ => {
-                let last = get_last_ledger(&self.pool).await.context("reading cursor")?;
+                let last = get_last_ledger(&self.pool)
+                    .await
+                    .context("reading cursor")?;
                 Cursor {
                     last_ledger: last,
                     override_active: false,
@@ -434,27 +432,3 @@ struct Cursor {
     last_ledger: u32,
     override_active: bool,
 }
-
-// Inside Poller::poll_once (adjust field/method names to match existing Poller struct)
-let latest = self.client.get_latest_ledger_sequence().await?;
-let next_ledger = self.cursor.next_ledger();
-
-if next_ledger > latest {
-    // Chain is caught up: do not call get_ledger_seals on idle ticks.
-    tracing::debug!(
-        next_ledger,
-        latest,
-        "indexer caught up; skipping get_ledger_seals"
-    );
-    return Ok(PollOutcome::Idle);
-}
-
-let window_end = latest.min(next_ledger.saturating_add(self.batch_size.saturating_sub(1)));
-if next_ledger > window_end {
-    return Ok(PollOutcome::Idle);
-}
-
-let seals = self
-    .client
-    .get_ledger_seals(next_ledger..=window_end)
-    .await?;
