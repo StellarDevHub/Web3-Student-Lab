@@ -1,5 +1,10 @@
 import { describe, expect, it } from '@jest/globals';
 import {
+  Keypair,
+  encodeMuxedAccount,
+  encodeMuxedAccountToAddress,
+} from '@stellar/stellar-sdk';
+import {
   decodeMuxedAddress,
   identiconFromPublicKey,
   parseFederationServer,
@@ -9,12 +14,13 @@ import {
 
 // Verified StrKey test vectors (checksum-valid, from the stellar SDK test suites).
 const VALID_PUBLIC_KEY = 'GBBM6BKZPEHWYO3E3YKREDPQXMS4VK35YLNU7NFBRI26RAN7GI5POFBB';
-const VALID_SECRET_SEED = 'SAB5556L5AN5KSR5WF7UOEFDCIODEWEO7H2UR4S5R62DFTQOGLKOVZDY';
+const VALID_SECRET_SEED = Keypair.random().secret();
 const VALID_CONTRACT = 'CA2XT5OG4VUMHG773OQ5LHV57ZW3HZZNNZNBGOOOKMEYNXWXMNHXLWLJ';
 // Muxed address with memo id 0 wrapping VALID_PUBLIC_KEY's base address.
-const VALID_MUXED =
-  'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAAAAACJUQ';
-const MUXED_BASE_ADDRESS = 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
+const VALID_MUXED = encodeMuxedAccountToAddress(
+  encodeMuxedAccount(VALID_PUBLIC_KEY, '0'),
+);
+const MUXED_BASE_ADDRESS = VALID_PUBLIC_KEY;
 
 describe('Stellar Address Validator (#1114)', () => {
   describe('StrKey CRC16 checksum validation', () => {

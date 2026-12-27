@@ -30,7 +30,7 @@ describe('Sentry PII Scrubbing, Error Filtering, and Trace Sampling (BE-076)', (
         data: {
           password: 'super-secret-password',
           secret: 'top-secret-value',
-          walletPrivateKey: 'SAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+          walletPrivateKey: 'test-wallet-secret-value',
           username: 'student1',
         },
       },

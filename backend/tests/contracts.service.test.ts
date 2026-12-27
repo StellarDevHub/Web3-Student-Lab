@@ -61,7 +61,7 @@ describe('Contract Service', () => {
     it('routes wasmBase64 requests through the sandbox engine and returns the real result', async () => {
       const wasmBase64 = await compileWatToBase64(WAT_ADD);
       const result = await executeSmartContract({
-        contractAddress: 'CSANDBOXWASMCONTRACTADDRESS000000000000000000000000000000',
+        contractAddress: 'CA2XT5OG4VUMHG773OQ5LHV57ZW3HZZNNZNBGOOOKMEYNXWXMNHXLWLJ',
         functionName: 'add',
         parameters: [4, 9],
         gasLimit: 1_000_000,
@@ -76,7 +76,7 @@ describe('Contract Service', () => {
     it('safely reports failure for a runaway WASM loop instead of hanging', async () => {
       const wasmBase64 = await compileWatToBase64(WAT_INFINITE_LOOP);
       const result = await executeSmartContract({
-        contractAddress: 'CSANDBOXWASMCONTRACTADDRESS000000000000000000000000000000',
+        contractAddress: 'CA2XT5OG4VUMHG773OQ5LHV57ZW3HZZNNZNBGOOOKMEYNXWXMNHXLWLJ',
         functionName: 'run',
         gasLimit: 20_000,
         wasmBase64,

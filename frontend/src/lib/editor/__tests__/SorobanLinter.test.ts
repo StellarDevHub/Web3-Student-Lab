@@ -52,10 +52,10 @@ describe('createSorobanLinter', () => {
 
     expect(mockMonaco.editor.setModelMarkers).toHaveBeenCalled();
     const call = mockMonaco.editor.setModelMarkers.mock.calls.find(
-      (c: [any, string, any[]]) => c[1] === 'soroban-linter'
+      (c) => c[1] === 'soroban-linter'
     );
     expect(call).toBeDefined();
-    const markers = call[2];
+    const markers = call![2];
     const missingContractMarker = markers.find((m: any) =>
       m.message.includes('#[contract]')
     );
@@ -76,9 +76,9 @@ describe('createSorobanLinter', () => {
     });
 
     const call = mockMonaco.editor.setModelMarkers.mock.calls.find(
-      (c: [any, string, any[]]) => c[1] === 'soroban-linter'
+      (c) => c[1] === 'soroban-linter'
     );
-    const markers = call[2];
+    const markers = call![2];
     const missingContractMarker = markers.find((m: any) =>
       m.message.includes('#[contract]')
     );
@@ -96,7 +96,7 @@ describe('createSorobanLinter', () => {
     });
 
     const initialMarkers = mockMonaco.editor.setModelMarkers.mock.calls.find(
-      (c: [any, string, any[]]) => c[1] === 'soroban-linter'
+      (c) => c[1] === 'soroban-linter'
     )?.[2];
     expect(
       initialMarkers.some((m: any) => m.message.includes('#[contract]'))
@@ -109,7 +109,7 @@ describe('createSorobanLinter', () => {
     vi.advanceTimersByTime(300);
 
     const updatedCalls = mockMonaco.editor.setModelMarkers.mock.calls.filter(
-      (c: [any, string, any[]]) => c[1] === 'soroban-linter'
+      (c) => c[1] === 'soroban-linter'
     );
     const latestMarkers = updatedCalls[updatedCalls.length - 1][2];
     expect(
@@ -128,9 +128,9 @@ describe('createSorobanLinter', () => {
     });
 
     const call = mockMonaco.editor.setModelMarkers.mock.calls.find(
-      (c: [any, string, any[]]) => c[1] === 'soroban-linter'
+      (c) => c[1] === 'soroban-linter'
     );
-    const markers = call[2];
+    const markers = call![2];
     const stdMarker = markers.find((m: any) =>
       m.message.includes('std::')
     );
@@ -149,9 +149,9 @@ describe('createSorobanLinter', () => {
     });
 
     const call = mockMonaco.editor.setModelMarkers.mock.calls.find(
-      (c: [any, string, any[]]) => c[1] === 'soroban-linter'
+      (c) => c[1] === 'soroban-linter'
     );
-    const markers = call[2];
+    const markers = call![2];
     const stdMarker = markers.find((m: any) =>
       m.message.includes('std::collections::HashMap')
     );
@@ -170,9 +170,9 @@ describe('createSorobanLinter', () => {
     });
 
     const call = mockMonaco.editor.setModelMarkers.mock.calls.find(
-      (c: [any, string, any[]]) => c[1] === 'soroban-linter'
+      (c) => c[1] === 'soroban-linter'
     );
-    const markers = call[2];
+    const markers = call![2];
     const stdMarker = markers.find((m: any) =>
       m.message.includes('std::')
     );
@@ -216,7 +216,7 @@ describe('createSorobanLinter', () => {
     linter.dispose();
 
     const clearCall = mockMonaco.editor.setModelMarkers.mock.calls.find(
-      (c: [any, string, any[]]) => c[1] === 'soroban-linter' && c[2].length === 0
+      (c) => c[1] === 'soroban-linter' && c[2].length === 0
     );
     expect(clearCall).toBeDefined();
   });

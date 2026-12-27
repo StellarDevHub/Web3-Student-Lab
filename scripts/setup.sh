@@ -100,7 +100,7 @@ if [ ! -f "backend/.env" ]; then
         cat <<EOT > backend/.env
 PORT=8080
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/web3lab"
-JWT_SECRET=dev-jwt-secret-key-32-bytes-minimum-length
+JWT_SECRET=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')
 NODE_ENV=development
 STELLAR_WEBHOOK_SECRET=dev-webhook-secret
 EOT
