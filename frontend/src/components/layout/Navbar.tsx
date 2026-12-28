@@ -86,7 +86,7 @@ export default function Navbar() {
             </Link>
             <div className="group relative">
               <button className="flex items-center gap-2 px-4 py-2 text-xs font-bold uppercase tracking-widest text-gray-300 hover:text-white transition-colors">
-                Explore{' '}
+                <span>Explore</span>
                 <ChevronDown className="w-4 h-4 transition-transform group-hover:rotate-180" />
               </button>
               <div className="absolute top-full left-1/2 -translate-x-1/2 mt-4 w-72 rounded-2xl border border-red-500/20 bg-black/95 backdrop-blur-xl shadow-[0_20px_40px_rgba(220,38,38,0.2)] opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">

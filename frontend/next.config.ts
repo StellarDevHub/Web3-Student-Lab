@@ -181,17 +181,22 @@ const nextConfig: NextConfig = {
   },
   // Immutable CDN cache headers for static assets — FE-HARD-50
   async headers() {
+    const isProd = process.env.NODE_ENV === 'production';
     return [
-      {
-        // Next.js hashed static chunks — safe to cache forever
-        source: '/_next/static/:path*',
-        headers: [
-          {
-            key: 'Cache-Control',
-            value: 'public, max-age=31536000, immutable',
-          },
-        ],
-      },
+      ...(isProd
+        ? [
+            {
+              // Next.js hashed static chunks — safe to cache forever
+              source: '/_next/static/:path*',
+              headers: [
+                {
+                  key: 'Cache-Control',
+                  value: 'public, max-age=31536000, immutable',
+                },
+              ],
+            },
+          ]
+        : []),
       {
         // Public folder assets (images, fonts, manifest)
         source: '/static/:path*',

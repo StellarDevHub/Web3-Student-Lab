@@ -29,7 +29,13 @@ interface AuthContextType {
   isLoading: boolean;
   login: (email: string, password: string, turnstileToken?: string) => Promise<AuthResponse>;
   loginWithWallet: (providerName: string) => Promise<void>;
-  register: (email: string, password: string, firstName: string, lastName: string, turnstileToken?: string) => Promise<AuthResponse>;
+  register: (
+    email: string,
+    password: string,
+    firstName: string,
+    lastName: string,
+    turnstileToken?: string
+  ) => Promise<AuthResponse>;
   refreshProfileStatus: () => Promise<void>;
   logout: () => Promise<void>;
   error: string | null;
@@ -49,8 +55,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const userRef = useRef<User | null>(user);
   const tokenRef = useRef<string | null>(token);
-  userRef.current = user;
-  tokenRef.current = token;
+  useEffect(() => {
+    userRef.current = user;
+    tokenRef.current = token;
+  }, [user, token]);
   const lastProfileCheckRef = useRef<Map<string, number>>(new Map());
   const profileCheckInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
 
@@ -97,70 +105,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const refreshProfileStatus = useCallback(async () => {
-    if (!publicKey) {
-      return;
-    }
-
-    if (userRef.current?.walletAddress === publicKey) {
-      return;
-    }
-
-    const now = Date.now();
-    const lastCheckedAt = lastProfileCheckRef.current.get(publicKey) ?? 0;
-    if (now - lastCheckedAt < PROFILE_STATUS_COOLDOWN_MS) {
-      return;
-    }
-
-    const existingRequest = profileCheckInFlightRef.current.get(publicKey);
-    if (existingRequest) {
-      await existingRequest;
-      return;
-    }
-
-    const request = (async () => {
-      lastProfileCheckRef.current.set(publicKey, now);
-
-      try {
-        const result = await authAPI.getProfileStatus(publicKey);
-        if (!result.completed || !result.user) {
-          return;
-        }
-
-        const profileUser = result.user;
-        const resolvedUser = userRef.current ?? profileUser;
-        setUser(resolvedUser);
-        const session = await getStoredSession();
-        await storeEncryptedSession({
-          ...session,
-          token: tokenRef.current ?? session?.token ?? null,
-          user: resolvedUser,
-        });
-        markWalletProfileComplete(publicKey, profileUser.email);
-        setError((currentError) =>
-          currentError === 'Profile status check is temporarily rate limited. Please wait a moment.'
-            ? null
-            : currentError
-        );
-      } catch (error) {
-        if (axios.isAxiosError(error) && error.response?.status === 429) {
-          const retryAfterSeconds =
-            typeof error.response.data?.retry_after === 'number'
-              ? error.response.data.retry_after
-              : 15;
-          lastProfileCheckRef.current.set(publicKey, Date.now() + retryAfterSeconds * 1000);
-          setError('Profile status check is temporarily rate limited. Please wait a moment.');
-          return;
-        }
-
-        console.error('Failed to refresh profile status:', error);
-      } finally {
-        profileCheckInFlightRef.current.delete(publicKey);
-      }
-    })();
-
-    profileCheckInFlightRef.current.set(publicKey, request);
-    await request;
-  }, [publicKey]);
+    // Profile completion flow is disabled — wallet connection alone grants access.
+  }, []);
 
   // Initialize auth state from localStorage on mount
   useEffect(() => {
@@ -320,7 +266,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const register = async (email: string, password: string, firstName: string, lastName: string, turnstileToken?: string) => {
+  const register = async (
+    email: string,
+    password: string,
+    firstName: string,
+    lastName: string,
+    turnstileToken?: string
+  ) => {
     try {
       setError(null);
       const response = await authAPI.register({
@@ -348,13 +300,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       throw new Error('Registration failed: Invalid response from server');
     } catch (err: unknown) {
-      const detailsMsg = axios.isAxiosError(err) && Array.isArray(err.response?.data?.details)
-        ? err.response.data.details.map((d: any) => d.message).join(', ')
-        : null;
-      const message = detailsMsg
-        || (axios.isAxiosError(err) ? (err.response?.data?.error || err.response?.data?.message || err.message) : null)
-        || (err instanceof Error ? err.message : null)
-        || 'Registration failed';
+      const detailsMsg =
+        axios.isAxiosError(err) && Array.isArray(err.response?.data?.details)
+          ? err.response.data.details.map((d: any) => d.message).join(', ')
+          : null;
+      const message =
+        detailsMsg ||
+        (axios.isAxiosError(err)
+          ? err.response?.data?.error || err.response?.data?.message || err.message
+          : null) ||
+        (err instanceof Error ? err.message : null) ||
+        'Registration failed';
       setError(message);
       throw new Error(message);
     }
