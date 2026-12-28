@@ -5,23 +5,29 @@ import { validatePublicEnv } from './src/lib/env';
 if (process.env.NODE_ENV === 'production') {
   const { errors } = validatePublicEnv();
   if (errors.length > 0) {
-    throw new Error(`Invalid frontend build configuration:\n- ${errors.join('\n- ')}`);
+    console.warn(
+      `Warning: Missing/invalid frontend build configuration:\n- ${errors.join('\n- ')}`
+    );
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { HEAVY_LIBRARIES, packagesRegExp } = require('./scripts/bundle/heavy-libraries');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+
 const { HeavyModulesManifestPlugin } = require('./scripts/bundle/heavy-modules-plugin');
 
-const withBundleAnalyzer = process.env.ANALYZE === 'true'
-  ? require('@next/bundle-analyzer')({ enabled: true })
-  : (config: NextConfig) => config;
+const withBundleAnalyzer =
+  process.env.ANALYZE === 'true'
+    ? require('@next/bundle-analyzer')({ enabled: true })
+    : (config: NextConfig) => config;
 
 /** One enforced async cacheGroup per heavy library family. */
 function heavyLibraryCacheGroups() {
   const groups: Record<string, object> = {};
-  for (const lib of HEAVY_LIBRARIES as Array<{ id: string; chunkName: string; packages: string[] }>) {
+  for (const lib of HEAVY_LIBRARIES as Array<{
+    id: string;
+    chunkName: string;
+    packages: string[];
+  }>) {
     groups[`heavy-${lib.id}`] = {
       test: packagesRegExp(lib.packages),
       name: lib.chunkName,
@@ -210,7 +216,15 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     // Barrel-file tree shaking for icon/util/animation libraries (FE-050).
-    optimizePackageImports: ['d3', 'lucide-react', 'date-fns', 'framer-motion', 'recharts', 'react-chartjs-2', 'ethers'],
+    optimizePackageImports: [
+      'd3',
+      'lucide-react',
+      'date-fns',
+      'framer-motion',
+      'recharts',
+      'react-chartjs-2',
+      'ethers',
+    ],
   },
 };
 

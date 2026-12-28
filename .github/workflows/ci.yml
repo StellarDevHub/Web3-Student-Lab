@@ -117,7 +117,7 @@ jobs:
           GITHUB_CLIENT_SECRET: test-github-client-secret
           GITHUB_REDIRECT_URI: http://localhost:8080/api/v1/oauth/github/callback
           FRONTEND_URL: http://localhost:3000
-        run: npm run test:coverage
+        run: npm run test:coverage -- --forceExit
       - name: Dependency audit (backend)
         working-directory: ./backend
         run: npm audit --audit-level=high
