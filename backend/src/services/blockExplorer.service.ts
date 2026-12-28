@@ -7,13 +7,13 @@
 import cacheService from '../cache/CacheService.js';
 import logger from '../utils/logger.js';
 import {
-  ExplorerAdapter,
   ExplorerAdapterError,
-  ExplorerMode,
-  ExplorerSnapshot,
-  ExplorerTransaction,
-  GetSnapshotOptions,
-  TxStatus,
+  type ExplorerAdapter,
+  type ExplorerMode,
+  type ExplorerSnapshot,
+  type ExplorerTransaction,
+  type GetSnapshotOptions,
+  type TxStatus,
 } from './adapters/blockExplorerAdapter.js';
 import { getExplorerAdapter, resolveExplorerMode } from './adapters/explorerAdapterFactory.js';
 import { LiveStellarExplorerAdapter } from './adapters/liveStellarExplorerAdapter.js';
@@ -35,7 +35,11 @@ function pick<T>(options: readonly T[], rand: () => number): T {
   return options[idx] as T;
 }
 
-function generateTransactions(count: number, seed: number, startLedger: number): ExplorerTransaction[] {
+function generateTransactions(
+  count: number,
+  seed: number,
+  startLedger: number
+): ExplorerTransaction[] {
   const rand = seededRandom(seed);
   return Array.from({ length: count }, (_, i) => {
     const status: TxStatus = rand() > 0.08 ? 'SUCCESS' : 'FAILED';
@@ -43,8 +47,14 @@ function generateTransactions(count: number, seed: number, startLedger: number):
     return {
       id: `tx_${seed}_${i}`,
       hash: `H${seed.toString(16).padStart(8, '0')}${i.toString(16).padStart(8, '0')}`,
-      source: `G${Math.floor(rand() * 1e10).toString(36).toUpperCase().padStart(10, '0')}`,
-      destination: `G${Math.floor(rand() * 1e10).toString(36).toUpperCase().padStart(10, '0')}`,
+      source: `G${Math.floor(rand() * 1e10)
+        .toString(36)
+        .toUpperCase()
+        .padStart(10, '0')}`,
+      destination: `G${Math.floor(rand() * 1e10)
+        .toString(36)
+        .toUpperCase()
+        .padStart(10, '0')}`,
       operation: pick(OPS, rand),
       amount: (rand() * 1000).toFixed(2),
       asset: pick(ASSETS, rand),
@@ -114,7 +124,8 @@ export async function getExplorerSnapshot(
     return snapshot;
   } catch (error: unknown) {
     // Operational signal fallback: if live adapter fails (network/timeout), attempt fallback to simulation if allowed or log structured telemetry
-    const allowFallback = process.env.EXPLORER_FALLBACK_TO_SIMULATION === 'true' || options.useSimulation === true;
+    const allowFallback =
+      process.env.EXPLORER_FALLBACK_TO_SIMULATION === 'true' || options.useSimulation === true;
     if (resolvedMode === 'live' && allowFallback) {
       logger.warn('Live Stellar explorer fetch failed; falling back to simulation adapter', {
         error: error instanceof Error ? error.message : String(error),
@@ -134,10 +145,7 @@ export async function getExplorerSnapshot(
   }
 }
 
-export function buildExplorerLink(
-  hash: string,
-  network: 'testnet' | 'public' = 'testnet'
-): string {
+export function buildExplorerLink(hash: string, network: 'testnet' | 'public' = 'testnet'): string {
   const segment = network === 'public' ? 'public' : 'testnet';
   return `https://stellar.expert/explorer/${segment}/tx/${hash}`;
 }

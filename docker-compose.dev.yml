@@ -18,6 +18,9 @@ services:
   redis-sentinel-2:
     profiles: ["disabled"]
 
+  redis-sentinel-3:
+    profiles: ["disabled"]
+
   redis-cluster-1:
     profiles: ["disabled"]
 
@@ -28,4 +31,10 @@ services:
     profiles: ["disabled"]
 
   backend:
+    profiles: ["disabled"]
+
+  frontend:
+    profiles: ["disabled"]
+
+  indexer:
     profiles: ["disabled"]

@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWallet } from '@/contexts/WalletContext';
-import { useWalletProfileCompletion } from '@/lib/profile-completion';
 import { primaryNav } from '@/lib/site-data';
 import { useI18n } from '@/i18n';
 import { LanguageSelector } from '@/components/common/LanguageSelector';
@@ -22,8 +21,6 @@ export default function MobileDrawer({ open, setOpen }: MobileDrawerProps) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { publicKey } = useWallet();
-  const completedProfile = useWalletProfileCompletion(publicKey);
-  const profileCompleted = !!completedProfile;
   const { t } = useI18n();
 
   const drawerRef = useRef<HTMLDivElement | null>(null);
@@ -88,7 +85,7 @@ export default function MobileDrawer({ open, setOpen }: MobileDrawerProps) {
         dragStartRef.current = { x: clientX, y: clientY, time: Date.now() };
         isDraggingRef.current = false;
         activePointerIdRef.current = e.pointerId;
-        
+
         // Remove transitions during active dragging
         if (drawerRef.current) drawerRef.current.style.transition = 'none';
         if (backdropRef.current) {
@@ -144,15 +141,15 @@ export default function MobileDrawer({ open, setOpen }: MobileDrawerProps) {
         if (!open) {
           // Opening swipe (from -drawerWidth towards 0)
           const tx = Math.max(-drawerWidth, Math.min(0, -drawerWidth + deltaX));
-          const opacity = Math.max(0, Math.min(0.6, (tx + drawerWidth) / drawerWidth * 0.6));
-          
+          const opacity = Math.max(0, Math.min(0.6, ((tx + drawerWidth) / drawerWidth) * 0.6));
+
           if (drawerRef.current) drawerRef.current.style.transform = `translateX(${tx}px)`;
           if (backdropRef.current) backdropRef.current.style.opacity = `${opacity}`;
         } else {
           // Closing swipe (from 0 towards -drawerWidth)
           const tx = Math.max(-drawerWidth, Math.min(0, deltaX));
-          const opacity = Math.max(0, Math.min(0.6, (drawerWidth + tx) / drawerWidth * 0.6));
-          
+          const opacity = Math.max(0, Math.min(0.6, ((drawerWidth + tx) / drawerWidth) * 0.6));
+
           if (drawerRef.current) drawerRef.current.style.transform = `translateX(${tx}px)`;
           if (backdropRef.current) backdropRef.current.style.opacity = `${opacity}`;
         }
@@ -312,10 +309,12 @@ export default function MobileDrawer({ open, setOpen }: MobileDrawerProps) {
                     : 'bg-white/5 border-transparent text-gray-300 hover:bg-white/10 hover:border-white/10'
                 )}
               >
-                <span className={cn(
-                  'block text-[10px] font-black uppercase tracking-[0.2em]',
-                  active ? 'text-red-400' : 'text-white'
-                )}>
+                <span
+                  className={cn(
+                    'block text-[10px] font-black uppercase tracking-[0.2em]',
+                    active ? 'text-red-400' : 'text-white'
+                  )}
+                >
                   {getNavLabel(item.label)}
                 </span>
                 <span className="mt-1 block text-[10px] font-light text-gray-500 leading-relaxed">
@@ -367,17 +366,11 @@ export default function MobileDrawer({ open, setOpen }: MobileDrawerProps) {
               </>
             ) : (
               <Link
-                href={profileCompleted ? '/auth/login' : '/auth/register'}
+                href={publicKey ? '/dashboard' : '/auth/login'}
                 onClick={() => setOpen(false)}
                 className="group relative inline-flex items-center justify-center gap-2 rounded-2xl bg-red-600 px-5 py-4 text-xs font-black uppercase tracking-[0.2em] text-white shadow-[0_0_20px_rgba(220,38,38,0.3)] transition hover:bg-red-500"
               >
-                <span>
-                  {publicKey
-                    ? profileCompleted
-                      ? t('nav.open_wallet_access')
-                      : t('nav.complete_profile')
-                    : t('nav.start_with_wallet')}
-                </span>
+                <span>{publicKey ? t('nav.open_wallet_access') : t('nav.start_with_wallet')}</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
             )}

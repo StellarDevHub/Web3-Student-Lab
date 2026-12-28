@@ -1,12 +1,5 @@
 export type CommandCategory =
-  | 'courses'
-  | 'contracts'
-  | 'simulators'
-  | 'tools'
-  | 'addresses'
-  | 'docs'
-  | 'templates'
-  | 'actions';
+  'courses' | 'contracts' | 'simulators' | 'tools' | 'addresses' | 'docs' | 'templates' | 'actions';
 
 export interface CommandItem {
   id: string;
@@ -502,13 +495,6 @@ export const NAV_ROUTES: RouteDef[] = [
     keywords: ['login', 'auth'],
   },
   {
-    title: 'Register',
-    href: '/auth/register',
-    description: 'Create a new student account',
-    category: 'docs',
-    keywords: ['register', 'signup', 'auth'],
-  },
-  {
     title: 'Offline Mode',
     href: '/offline',
     description: 'Offline-capable learning pages',
@@ -680,9 +666,11 @@ export function buildCommandIndex(customActions?: {
       description: 'Toggle between dark and light appearance modes',
       category: 'actions',
       keywords: ['theme', 'mode', 'dark', 'light', 'color', 'toggle'],
-      action: customActions?.toggleTheme ?? (() => {
-        window.dispatchEvent(new CustomEvent('w3sl:toggle-theme'));
-      }),
+      action:
+        customActions?.toggleTheme ??
+        (() => {
+          window.dispatchEvent(new CustomEvent('w3sl:toggle-theme'));
+        }),
     },
     {
       id: 'action-connect-wallet',
@@ -690,9 +678,11 @@ export function buildCommandIndex(customActions?: {
       description: 'Connect Freighter, xBull, Albedo, or Ledger wallet',
       category: 'actions',
       keywords: ['wallet', 'connect', 'freighter', 'stellar', 'login', 'account'],
-      action: customActions?.connectWallet ?? (() => {
-        window.dispatchEvent(new CustomEvent('w3sl:connect-wallet'));
-      }),
+      action:
+        customActions?.connectWallet ??
+        (() => {
+          window.dispatchEvent(new CustomEvent('w3sl:connect-wallet'));
+        }),
     },
     {
       id: 'action-copy-testnet-hint',
