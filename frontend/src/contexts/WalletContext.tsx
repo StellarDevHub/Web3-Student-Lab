@@ -403,7 +403,10 @@ export const WALLET_PROVIDERS: WalletProvider[] = [
   hanaAdapter,
   xBullAdapter,
   walletConnectAdapter,
-  ...(process.env.NODE_ENV === 'development' ? [mockAdapter] : []),
+  ...(process.env.NODE_ENV === 'development' ||
+  process.env.NEXT_PUBLIC_ENABLE_MOCK_WALLET === 'true'
+    ? [mockAdapter]
+    : []),
 ];
 
 // ---------------------------------------------------------------------------
@@ -485,10 +488,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const walletNetworkRef = useRef<StellarNetwork | null>(null);
   const walletCheckInFlightRef = useRef(false);
 
-  activeWalletRef.current = activeWallet;
-  publicKeyRef.current = publicKey;
-  activeNetworkRef.current = activeNetwork;
-  walletNetworkRef.current = walletNetwork;
+  useEffect(() => {
+    activeWalletRef.current = activeWallet;
+    publicKeyRef.current = publicKey;
+    activeNetworkRef.current = activeNetwork;
+    walletNetworkRef.current = walletNetwork;
+  }, [activeWallet, publicKey, activeNetwork, walletNetwork]);
 
   const scanWallets = useCallback(() => {
     const installed = WALLET_PROVIDERS.filter((p) => p.isInstalled());
@@ -496,9 +501,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    scanWallets();
+    const initialScan = setTimeout(scanWallets, 0);
     const timer = setInterval(scanWallets, 3000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initialScan);
+      clearInterval(timer);
+    };
   }, [scanWallets]);
 
   useEffect(() => {
@@ -663,7 +671,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
     // All latest values are read via refs; no reactive deps needed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sendTransaction]);
 
   // Synchronize wallet connect and disconnect across browser tabs

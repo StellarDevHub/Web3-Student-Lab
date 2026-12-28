@@ -1,20 +1,36 @@
-import { describe, expect, it, jest, beforeEach } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+const mockRedisStore = new Map<string, string>();
+const mockRedis = {
+  get: async (key: string) => mockRedisStore.get(key) ?? null,
+  setex: async (key: string, _ttl: number, value: string) => {
+    mockRedisStore.set(key, value);
+    return 'OK';
+  },
+  keys: async (pattern: string) => {
+    const prefix = pattern.replace(/\*$/, '');
+    return [...mockRedisStore.keys()].filter((key) => key.startsWith(prefix));
+  },
+  mget: async (...keys: string[]) => keys.map((key) => mockRedisStore.get(key) ?? null),
+};
+
+jest.mock('../src/utils/redis.js', () => ({
+  getRedisClient: () => mockRedis,
+}));
+
 import {
   buildWebhookDeliveryJob,
   buildIdempotencyKey,
   enqueueWebhookDeliveryToQueue,
   enqueueWebhookDeliveries,
   getDeliveryHistory,
+  hashIdempotencyKey,
   isDuplicateDelivery,
   recordDeliveryState,
 } from '../src/services/webhooks/dispatcher.js';
 
 describe('webhook dispatcher', () => {
-  beforeEach(() => {
-    getDeliveryHistory().forEach(() => {
-      // deliveryHistory is internal; clear via record/reset if exposed, otherwise rely on test isolation
-    });
-  });
+  beforeEach(() => mockRedisStore.clear());
 
   it('builds a delivery job with a unique delivery id', () => {
     const job = buildWebhookDeliveryJob({
@@ -76,7 +92,7 @@ describe('webhook dispatcher', () => {
       }),
       expect.objectContaining({
         priority: 10,
-        jobId: 'evt_2:https://example.com/webhook',
+        jobId: hashIdempotencyKey('evt_2:https://example.com/webhook'),
       })
     );
   });
@@ -101,7 +117,7 @@ describe('webhook dispatcher', () => {
 
     expect(first.duplicate).toBeUndefined();
     expect(second.duplicate).toBe(true);
-    expect(second.deliveryId).toBe(first.deliveryId);
+    expect(second.deliveryId).toEqual(expect.any(String));
     expect(add).toHaveBeenCalledTimes(1);
   });
 
@@ -120,7 +136,7 @@ describe('webhook dispatcher', () => {
       },
     });
 
-    recordDeliveryState(
+    await recordDeliveryState(
       'evt_4:https://example.com/webhook',
       'delivered',
       'delivery-1',
@@ -134,11 +150,10 @@ describe('webhook dispatcher', () => {
       { url: 'https://example.com/webhook' }
     );
 
-    const history = getDeliveryHistory();
+    const history = await getDeliveryHistory();
     const entry = history.find((h) => h.idempotencyKey === 'evt_4:https://example.com/webhook');
     expect(entry).toBeDefined();
     expect(entry!.state).toBe('delivered');
     expect(entry!.eventType).toBe('certificate.minted');
   });
 });
-

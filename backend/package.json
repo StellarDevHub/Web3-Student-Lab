@@ -97,12 +97,19 @@
     "unified": "^11.0.5",
     "wasm-metering": "^0.2.1",
     "winston": "^3.19.0",
-    "ws": "^8.22.0",
+    "ws": "^8.23.4",
     "y-protocols": "^1.0.6",
     "y-websocket": "^3.1.0",
     "yaml": "^2.0.0",
     "yjs": "^13.6.32",
     "zod": "^4.3.6"
+  },
+  "overrides": {
+    "effect": "^3.22.1",
+    "mysql2": "^3.27.0",
+    "socket.io-parser": "^4.2.8",
+    "toml": "^5.0.1",
+    "ws": "$ws"
   },
   "devDependencies": {
     "@as-integrations/express4": "^1.1.2",

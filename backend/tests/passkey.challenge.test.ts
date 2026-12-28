@@ -15,6 +15,8 @@ const mockSets = new Map<string, Set<string>>();
 
 jest.mock('ioredis', () => ({
   Redis: jest.fn().mockImplementation(() => ({
+    status: 'end',
+    quit: jest.fn(async () => 'OK'),
     setex: jest.fn(async (key: string, _ttl: number, value: string) => {
       mockStore.set(key, value);
       return 'OK';
@@ -62,7 +64,9 @@ const b64url = (buf: Buffer | string) => Buffer.from(buf).toString('base64url');
 
 /** What a browser puts in clientDataJSON for a given challenge buffer. */
 function clientDataJSON(type: 'webauthn.create' | 'webauthn.get', challenge: Buffer) {
-  return b64url(JSON.stringify({ type, origin: ORIGIN, challenge: b64url(challenge), crossOrigin: false }));
+  return b64url(
+    JSON.stringify({ type, origin: ORIGIN, challenge: b64url(challenge), crossOrigin: false })
+  );
 }
 
 /** Authenticator data: rpIdHash(32) | flags(1: UP+UV) | signCount(4). */
@@ -83,7 +87,11 @@ function routeChallenge(buf: Buffer) {
 /** Generate options until the challenge contains `-` or `_` (the failing case). */
 async function registrationWithUrlSafeChars(service: PasskeyService, userId: string) {
   for (let i = 0; i < 50; i++) {
-    const options = await service.generateRegistrationChallenge(userId, 'student@example.com', 'Student');
+    const options = await service.generateRegistrationChallenge(
+      userId,
+      'student@example.com',
+      'Student'
+    );
     if (/[-_]/.test(routeChallenge(options.challenge))) return options;
   }
   throw new Error('could not produce a challenge with url-safe characters');
@@ -121,7 +129,11 @@ describe('normalizeChallenge', () => {
 describe('passkey registration challenge round trip', () => {
   it('issues unpadded base64url challenges and stores them under that key', async () => {
     const service = new PasskeyService();
-    const options = await service.generateRegistrationChallenge('user-1', 'student@example.com', 'Student');
+    const options = await service.generateRegistrationChallenge(
+      'user-1',
+      'student@example.com',
+      'Student'
+    );
     const sent = routeChallenge(options.challenge);
 
     expect(sent).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -166,7 +178,11 @@ describe('passkey registration challenge round trip', () => {
 
   it('still rejects a clientDataJSON signed over a different challenge', async () => {
     const service = new PasskeyService();
-    const options = await service.generateRegistrationChallenge('user-4', 'student@example.com', 'Student');
+    const options = await service.generateRegistrationChallenge(
+      'user-4',
+      'student@example.com',
+      'Student'
+    );
 
     await expect(
       service.verifyRegistration('user-4', routeChallenge(options.challenge), {
@@ -199,7 +215,11 @@ describe('passkey authentication challenge round trip', () => {
   it('verifies a browser assertion whose challenge contains - or _', async () => {
     const service = new PasskeyService();
     // Register a credential directly through the mockStore.
-    const regOptions = await service.generateRegistrationChallenge('user-6', 'student@example.com', 'Student');
+    const regOptions = await service.generateRegistrationChallenge(
+      'user-6',
+      'student@example.com',
+      'Student'
+    );
     await service.verifyRegistration('user-6', routeChallenge(regOptions.challenge), {
       credentialId: 'cred-auth',
       attestationObject: authenticatorData(0).toString('base64'),

@@ -43,6 +43,7 @@ export default defineConfig({
       // suite free of any real backend/CORS dependency.
       NEXT_PUBLIC_API_URL: `${baseURL}/api/v1`,
       NEXT_PUBLIC_WS_URL: `ws://localhost:${port}`,
+      NEXT_PUBLIC_ENABLE_MOCK_WALLET: 'true',
     },
   },
   projects: [

@@ -123,11 +123,11 @@ export class CertificateBlockchainService {
   private initializeClient(): void {
     logger.info(
       'Live Soroban client requested (CERTIFICATE_CONTRACT_ID set, BLOCKCHAIN_SIMULATION_MODE=false). ' +
-        'Operations without a deployed contract implementation will throw BlockchainNotConfiguredError.'
+        'No deployed certificate contract is available, so simulation mode will be used.'
     );
-    // isSimulationMode remains false — live mode is active.
-    // A real Soroban RPC client would be wired here when a certificate
-    // contract is deployed.
+    // No certificate contract client exists yet. Keep the service explicit
+    // about using simulation until a real Soroban client is implemented.
+    this.isSimulationMode = true;
   }
 
   /**
@@ -260,10 +260,11 @@ export class CertificateBlockchainService {
     try {
       let engine = engineOverride;
       if (!engine) {
-        const [{ HorizonLedgerIngestionEngine: EngineCtor }, { default: prisma }] = await Promise.all([
-          import('../jobs/horizonLedgerIngestionEngine.js'),
-          import('../db/index.js'),
-        ]);
+        const [{ HorizonLedgerIngestionEngine: EngineCtor }, { default: prisma }] =
+          await Promise.all([
+            import('../jobs/horizonLedgerIngestionEngine.js'),
+            import('../db/index.js'),
+          ]);
         engine = new EngineCtor(prisma, { chain });
       }
 

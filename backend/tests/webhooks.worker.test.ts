@@ -1,10 +1,30 @@
 import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
+
+const mockRedisStore = new Map<string, string>();
+const mockRedis = {
+  get: async (key: string) => mockRedisStore.get(key) ?? null,
+  setex: async (key: string, _ttl: number, value: string) => {
+    mockRedisStore.set(key, value);
+    return 'OK';
+  },
+  keys: async (pattern: string) => {
+    const prefix = pattern.replace(/\*$/, '');
+    return [...mockRedisStore.keys()].filter((key) => key.startsWith(prefix));
+  },
+  mget: async (...keys: string[]) => keys.map((key) => mockRedisStore.get(key) ?? null),
+};
+
+jest.mock('../src/utils/redis.js', () => ({
+  getRedisClient: () => mockRedis,
+}));
+
 import { PermanentWebhookDeliveryError, deliverWebhook } from '../src/services/webhooks/worker.js';
 
 describe('webhook worker', () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
+    mockRedisStore.clear();
     global.fetch = jest.fn();
   });
 
@@ -91,8 +111,10 @@ describe('webhook worker', () => {
     await deliverWebhook(job);
 
     const { getDeliveryHistory } = await import('../src/services/webhooks/dispatcher.js');
-    const history = getDeliveryHistory();
-    const entry = history.find((h) => h.idempotencyKey === 'evt_history:https://example.com/webhook');
+    const history = await getDeliveryHistory();
+    const entry = history.find(
+      (h) => h.idempotencyKey === 'evt_history:https://example.com/webhook'
+    );
     expect(entry).toBeDefined();
     expect(entry!.state).toBe('delivered');
     expect(entry!.deliveryId).toBe('delivery_history_1');
@@ -121,7 +143,7 @@ describe('webhook worker', () => {
       },
     } as any;
 
-    await expect(deliverWebhook(job)).rejects.toThrow('Retryable webhook delivery failure');
+    await expect(deliverWebhook(job)).rejects.toThrow('Retryable HTTP 503');
   });
 
   it('raises a permanent error for non-retryable failures', async () => {
@@ -150,4 +172,3 @@ describe('webhook worker', () => {
     await expect(deliverWebhook(job)).rejects.toBeInstanceOf(PermanentWebhookDeliveryError);
   });
 });
-
