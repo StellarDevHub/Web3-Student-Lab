@@ -25,7 +25,7 @@ function buildAllowedOrigins(): string[] {
   if (config.app.env === 'development' || config.app.env === 'test') {
     const devOrigins = parseOrigins(
       process.env.CORS_ALLOWED_DEV_ORIGINS ||
-        'http://localhost:3000,http://localhost:5173,http://localhost:8080,http://127.0.0.1:3000,http://127.0.0.1:5173',
+        'http://localhost:3000,http://localhost:5173,http://localhost:8080,http://127.0.0.1:3000,http://127.0.0.1:5173'
     );
     return devOrigins;
   }
@@ -44,9 +44,7 @@ function isPreviewSubdomain(origin: string, subdomains: string[]): boolean {
 }
 
 const allowedOrigins = buildAllowedOrigins();
-const allowedPreviewSubdomains = parseOrigins(
-  process.env.CORS_ALLOWED_PREVIEW_SUBDOMAINS || ''
-);
+const allowedPreviewSubdomains = parseOrigins(process.env.CORS_ALLOWED_PREVIEW_SUBDOMAINS || '');
 
 export function createCorsMiddleware(): (req: any, res: any, next: any) => void {
   const corsHandler = cors({
@@ -56,9 +54,7 @@ export function createCorsMiddleware(): (req: any, res: any, next: any) => void 
       }
 
       const origins = buildAllowedOrigins();
-      const previewSubdomains = parseOrigins(
-        process.env.CORS_ALLOWED_PREVIEW_SUBDOMAINS || ''
-      );
+      const previewSubdomains = parseOrigins(process.env.CORS_ALLOWED_PREVIEW_SUBDOMAINS || '');
 
       if (origins.includes(origin)) {
         return callback(null, true);
@@ -79,7 +75,19 @@ export function createCorsMiddleware(): (req: any, res: any, next: any) => void 
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Requested-With',
+      'x-workspace-id',
+      'X-Payload-Encryption',
+      'Idempotency-Key',
+      'X-Client-Timestamp',
+      'X-Client-Score',
+      'x-cancellation-id',
+      'x-correlation-id',
+      'x-request-id',
+    ],
     exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'Retry-After'],
     maxAge: 86400,
     preflightContinue: false,
