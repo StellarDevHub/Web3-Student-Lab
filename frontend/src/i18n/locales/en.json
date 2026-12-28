@@ -88,7 +88,7 @@
       "connect_wallet": "Connect Wallet",
       "checking_session": "Checking session...",
       "wizard_hint": "5-step wizard with progress saving",
-      "no_gas_fees": "NO GAS FEES \\u2022 PUBLIC TESTNET",
+      "no_gas_fees": "NO GAS FEES • PUBLIC TESTNET",
       "async_execution": "Asynchronous Execution",
       "onchain_verification": "On-chain Verification",
       "encrypted_payload": "Encrypted Payload",

@@ -13,9 +13,9 @@
  * `src/lib/service-worker-sync.ts` — keep the two in sync.
  */
 
-const APP_CACHE = 'w3sl-app-v2';
-const LESSONS_CACHE = 'w3sl-lessons-v2';
-const TEMPLATES_CACHE = 'w3sl-templates-v2';
+const APP_CACHE = 'w3sl-app-v3';
+const LESSONS_CACHE = 'w3sl-lessons-v3';
+const TEMPLATES_CACHE = 'w3sl-templates-v3';
 const SYNC_TAG = 'w3sl-sync';
 
 const PRECACHE_URLS = ['/offline', '/offline.html', '/manifest.json'];
@@ -43,6 +43,7 @@ function cacheFor(url) {
 }
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches
       .open(APP_CACHE)

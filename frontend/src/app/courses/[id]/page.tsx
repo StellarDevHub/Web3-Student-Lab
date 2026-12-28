@@ -409,18 +409,18 @@ export default function CourseDetailPage() {
                   <div>
                     <button
                       onClick={handleEnroll}
-                      disabled={isAuthLoading}
+                      disabled={isAuthLoading && !publicKey}
                       className={`w-full rounded-xl py-5 font-black tracking-widest uppercase transition-all ${
-                        isAuthLoading
+                        isAuthLoading && !publicKey
                           ? 'cursor-wait border border-white/10 bg-gray-800 text-gray-500'
                           : 'transform bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.2)] hover:-translate-y-0.5 hover:bg-gray-200'
                       }`}
                     >
-                      {isAuthLoading
-                        ? t('courses.detail.checking_session')
-                        : !publicKey
-                          ? t('courses.detail.connect_wallet')
-                          : t('courses.detail.start_enrollment')}
+                      {publicKey
+                        ? t('courses.detail.start_enrollment')
+                        : isAuthLoading
+                          ? t('courses.detail.checking_session')
+                          : t('courses.detail.connect_wallet')}
                     </button>
                     <p className="mt-4 text-center font-mono text-xs text-gray-500">
                       {t('courses.detail.wizard_hint')}
