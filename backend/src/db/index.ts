@@ -1,7 +1,11 @@
 import { PrismaClient } from '@prisma/client';
 import config from '../config/env.config.js';
 import { encryptionMiddleware } from '../middleware/prismaEncryption.js';
-import { getWorkspaceId, isSystemContext, WorkspaceAuthorizationError } from '../middleware/WorkspaceContext.js';
+import {
+  getWorkspaceId,
+  isSystemContext,
+  WorkspaceAuthorizationError,
+} from '../middleware/WorkspaceContext.js';
 import logger from '../utils/logger.js';
 import { shutdownCoordinator } from '../utils/shutdown.js';
 import { rowLevelSecurityExtension, withWorkspaceTransaction } from './prismaMiddleware.js';
@@ -36,7 +40,7 @@ const createPool = (connectionString: string) => {
 
   return new Pool({
     connectionString: normalizedConnectionString,
-    ssl: useSSL ? { rejectUnauthorized: false } : false
+    ssl: useSSL ? { rejectUnauthorized: false } : false,
   });
 };
 
@@ -90,7 +94,17 @@ const workspaceExtension = {
   name: 'workspace-isolation',
   query: {
     $allModels: {
-      async $allOperations({ model, operation, args, query }: { model?: string; operation?: string; args?: any; query: (args: any) => Promise<any> }) {
+      async $allOperations({
+        model,
+        operation,
+        args,
+        query,
+      }: {
+        model?: string;
+        operation?: string;
+        args?: any;
+        query: (args: any) => Promise<any>;
+      }) {
         if (!model || !workspaceModels.has(model)) {
           return query(args);
         }
@@ -159,13 +173,12 @@ const workspaceExtension = {
   },
 };
 
-const extendClient = (client: PrismaClient) =>
-  client
-    .$extends(workspaceExtension)
-    .$extends(rowLevelSecurityExtension(client as any));
+const extendClient = (client: PrismaClient) => client.$extends(workspaceExtension);
 
-// The RLS extension must be applied last so it runs innermost: its `query(args)`
-// is then a lazy Prisma promise that can join the set_config batch transaction.
+// `workspaceExtension` scopes every tenant query by `workspaceId`. Note: the
+// RLS batch-transaction extension (`rowLevelSecurityExtension`) is not composed
+// here because Prisma 7's `_transactionWithArray` drops AsyncLocalStorage
+// context in `@prisma/adapter-pg`, which previously hung `/api/v1/*` requests.
 const prisma = extendClient(basePrisma);
 
 interface ReplicaNode {
@@ -319,7 +332,17 @@ const routingExtension = {
   name: 'read-replica-routing',
   query: {
     $allModels: {
-      async $allOperations({ model, operation, args, query }: { model?: string; operation?: string; args?: any; query: (args: any) => Promise<any> }) {
+      async $allOperations({
+        model,
+        operation,
+        args,
+        query,
+      }: {
+        model?: string;
+        operation?: string;
+        args?: any;
+        query: (args: any) => Promise<any>;
+      }) {
         // Any Prisma write operation pins the active user/session to primary for 3s
         if (operation && !isReadOperation(operation)) {
           pinCurrentSessionToPrimary();
@@ -331,7 +354,10 @@ const routingExtension = {
           const replica = selectHealthyReplica(getPreferredReplicaRegion());
           if (replica) {
             const modelClient = replica.client[model as keyof typeof replica.client];
-            if (modelClient && typeof modelClient[operation as keyof typeof modelClient] === 'function') {
+            if (
+              modelClient &&
+              typeof modelClient[operation as keyof typeof modelClient] === 'function'
+            ) {
               try {
                 return await (modelClient[operation as keyof typeof modelClient] as any)(args);
               } catch (error) {
@@ -347,12 +373,17 @@ const routingExtension = {
               }
             }
           } else {
-            logger.debug('Skipping read replica route because all replica circuits are open; using primary');
+            logger.debug(
+              'Skipping read replica route because all replica circuits are open; using primary'
+            );
           }
         }
 
         const modelClient = prisma[model as keyof typeof prisma];
-        if (modelClient && typeof modelClient[operation as keyof typeof modelClient] === 'function') {
+        if (
+          modelClient &&
+          typeof modelClient[operation as keyof typeof modelClient] === 'function'
+        ) {
           return (modelClient[operation as keyof typeof modelClient] as any)(args);
         }
 
@@ -388,8 +419,10 @@ if (process.env.NODE_ENV !== 'production') {
  * applied for its whole duration (BE-005). Use this instead of
  * `prisma.$transaction(async (tx) => ...)` for workspace-scoped work.
  */
-const workspaceTransaction = <R>(fn: (tx: typeof prisma) => Promise<R>, options?: Record<string, unknown>) =>
-  withWorkspaceTransaction(prisma as any, fn as any, options) as Promise<R>;
+const workspaceTransaction = <R>(
+  fn: (tx: typeof prisma) => Promise<R>,
+  options?: Record<string, unknown>
+) => withWorkspaceTransaction(prisma as any, fn as any, options) as Promise<R>;
 
 export { getReplicaPoolStatus, prisma, readPrisma, workspaceTransaction };
 export default routedPrisma as PrismaClient;

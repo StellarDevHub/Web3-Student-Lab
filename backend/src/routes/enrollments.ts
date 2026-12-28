@@ -123,9 +123,30 @@ router.post('/', idempotency(), async (req, res) => {
       return res.status(200).json(existing);
     }
 
-    const student = await prisma.student.findUnique({
+    let student = await prisma.student.findUnique({
       where: { id: studentId },
     });
+
+    // Wallet-only learners may pass their Stellar public key as studentId.
+    if (!student) {
+      student = await prisma.student.findFirst({
+        where: { walletAddress: studentId },
+      });
+    }
+
+    if (!student && /^G[A-Z0-9]{50,60}$/.test(studentId)) {
+      const shortAddr = `${studentId.slice(0, 6)}...${studentId.slice(-4)}`;
+      student = await prisma.student.create({
+        data: {
+          email: `${studentId.toLowerCase()}@wallet.local`,
+          password: 'wallet-only-no-password',
+          firstName: 'Wallet',
+          lastName: shortAddr,
+          walletAddress: studentId,
+        },
+      });
+    }
+
     const course = await prisma.course.findUnique({
       where: { id: courseId },
     });
@@ -133,6 +154,8 @@ router.post('/', idempotency(), async (req, res) => {
     if (!student || !course) {
       return res.status(404).json({ error: 'Student or course not found' });
     }
+
+    const resolvedStudentId = student.id;
 
     try {
       validateStudentDidCompatibility({
@@ -142,14 +165,17 @@ router.post('/', idempotency(), async (req, res) => {
       });
     } catch (error) {
       if (error instanceof DidValidationError) {
-        logger.warn('Rejected enrollment because linked DID is incompatible with student identity', {
-          route: '/api/v1/enrollments',
-          studentId,
-          courseId,
-          did: student.did,
-          walletAddress: student.walletAddress,
-          reason: error.message,
-        });
+        logger.warn(
+          'Rejected enrollment because linked DID is incompatible with student identity',
+          {
+            route: '/api/v1/enrollments',
+            studentId,
+            courseId,
+            did: student.did,
+            walletAddress: student.walletAddress,
+            reason: error.message,
+          }
+        );
         return res.status(400).json({ error: error.message });
       }
 
@@ -158,15 +184,30 @@ router.post('/', idempotency(), async (req, res) => {
 
     const newEnrollment = {
       id: `enr-${Date.now()}`,
-      studentId,
+      studentId: resolvedStudentId,
       courseId,
       status: 'active',
       enrolledAt: new Date().toISOString(),
     };
 
+    const existingForResolved = await prisma.enrollment.findUnique({
+      where: {
+        studentId_courseId: {
+          studentId: resolvedStudentId,
+          courseId,
+        },
+      },
+      include: {
+        course: true,
+      },
+    });
+    if (existingForResolved) {
+      return res.status(200).json(existingForResolved);
+    }
+
     const persistedEnrollment = await prisma.enrollment.create({
       data: {
-        studentId,
+        studentId: resolvedStudentId,
         courseId,
         status: 'active',
       },
