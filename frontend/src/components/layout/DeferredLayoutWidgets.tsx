@@ -1,38 +1,67 @@
 'use client';
 
-import dynamic from 'next/dynamic';
+import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
+
+const LazyCommandPalette = lazy(() =>
+  import('@/components/common/CommandPalette').then((mod) => ({ default: mod.CommandPalette }))
+);
+
+const LazyRenderWarningModal = lazy(() => import('@/components/layout/RenderWarningModal'));
+
+const LazyOfflineNotification = lazy(() =>
+  import('@/components/notifications/OfflineNotification').then((mod) => ({
+    default: mod.OfflineNotification,
+  }))
+);
+
+const LazyCourseNotificationListener = lazy(() =>
+  import('@/components/notifications/CourseNotificationListener').then((mod) => ({
+    default: mod.CourseNotificationListener,
+  }))
+);
+
+/**
+ * Renders a lazy client-only widget strictly after mount, keeping heavy code
+ * out of initial JS without using `next/dynamic({ ssr: false })` (which
+ * triggers Next.js 16's `browser()` error during `instant` validation).
+ */
+function ClientOnlyLazy({ Component }: { Component: ComponentType }) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setMounted(true), 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  if (!mounted) return null;
+
+  return (
+    <Suspense fallback={null}>
+      <Component />
+    </Suspense>
+  );
+}
 
 /**
  * Layout-level widgets that are never part of first paint (FE-050).
- *
- * `next/dynamic` with `ssr: false` is not allowed in the server-component
- * root layout, so the lazy boundaries live in this client module. Each widget
- * is fetched after hydration, keeping the command index (fuse.js + route
- * catalogue) and modal code out of the initial JS shared by every route.
  */
-export const DeferredCommandPalette = dynamic(
-  () => import('@/components/common/CommandPalette').then((mod) => mod.CommandPalette),
-  { ssr: false },
-);
+export function DeferredCommandPalette() {
+  return <ClientOnlyLazy Component={LazyCommandPalette} />;
+}
 
-export const DeferredRenderWarningModal = dynamic(() => import('@/components/layout/RenderWarningModal'), {
-  ssr: false,
-});
+export function DeferredRenderWarningModal() {
+  return <ClientOnlyLazy Component={LazyRenderWarningModal} />;
+}
 
-export const DeferredOfflineNotification = dynamic(
-  () => import('@/components/notifications/OfflineNotification').then((mod) => mod.OfflineNotification),
-  { ssr: false },
-);
+export function DeferredOfflineNotification() {
+  return <ClientOnlyLazy Component={LazyOfflineNotification} />;
+}
 
 /**
  * Course notification socket bridge. Renders nothing until the socket drops,
  * so connecting after hydration is invisible — and keeps socket.io-client out
  * of every route's first-load JS (FE-076).
  */
-export const DeferredCourseNotificationListener = dynamic(
-  () =>
-    import('@/components/notifications/CourseNotificationListener').then(
-      (mod) => mod.CourseNotificationListener,
-    ),
-  { ssr: false },
-);
+export function DeferredCourseNotificationListener() {
+  return <ClientOnlyLazy Component={LazyCourseNotificationListener} />;
+}
