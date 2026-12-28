@@ -37,7 +37,6 @@
     "wallet_connected": "Billetera conectada",
     "connect_wallet": "Conectar billetera",
     "open_wallet_access": "Abrir acceso a billetera",
-    "complete_profile": "Completar perfil",
     "start_with_wallet": "Empezar con billetera"
   },
   "language": {
@@ -87,10 +86,8 @@
       "compiling_tx": "Compilando tx...",
       "start_enrollment": "Iniciar Inscripción",
       "connect_wallet": "Conectar Wallet",
-      "complete_profile": "Completar Perfil",
       "checking_session": "Verificando sesión...",
       "wizard_hint": "Asistente de 5 pasos con guardado de progreso",
-      "profile_hint": "Completa tu perfil una vez y la inscripción estará siempre disponible.",
       "no_gas_fees": "SIN TASAS GAS • TESTNET PÚBLICO",
       "async_execution": "Ejecución Asíncrona",
       "onchain_verification": "Verificación en Cadena",

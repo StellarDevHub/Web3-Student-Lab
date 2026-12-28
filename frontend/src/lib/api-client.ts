@@ -32,9 +32,7 @@ apiClient.interceptors.request.use(async (config) => {
     ['post', 'put', 'patch', 'delete'].includes(method) &&
     config.url
   ) {
-    const url = config.baseURL
-      ? new URL(config.url, config.baseURL).toString()
-      : config.url;
+    const url = config.baseURL ? new URL(config.url, config.baseURL).toString() : config.url;
 
     await queueOfflineRequest({
       url,
@@ -44,13 +42,11 @@ apiClient.interceptors.request.use(async (config) => {
         typeof config.data === 'string'
           ? config.data
           : config.data !== undefined
-          ? JSON.stringify(config.data)
-          : undefined,
+            ? JSON.stringify(config.data)
+            : undefined,
     });
 
-    return Promise.reject(
-      new Error('Offline: request queued for later synchronization.')
-    );
+    return Promise.reject(new Error('Offline: request queued for later synchronization.'));
   }
 
   const token = isBrowser ? await getStoredSessionToken() : null;
@@ -118,8 +114,8 @@ apiClient.interceptors.response.use(
       // Token expired or invalid
       clearSessionStorage();
       if (isBrowser) {
-        const publicPaths = ['/auth/login', '/auth/register', '/roadmap', '/courses'];
-        const isPublicPath = publicPaths.some(p => window.location.pathname.startsWith(p));
+        const publicPaths = ['/auth/login', '/roadmap', '/courses'];
+        const isPublicPath = publicPaths.some((p) => window.location.pathname.startsWith(p));
         if (!isPublicPath) {
           window.location.href = '/auth/login';
         }
@@ -136,9 +132,7 @@ apiClient.interceptors.response.use(
       config?.url;
 
     if (shouldQueue) {
-      const url = config.baseURL
-        ? new URL(config.url, config.baseURL).toString()
-        : config.url;
+      const url = config.baseURL ? new URL(config.url, config.baseURL).toString() : config.url;
 
       await queueOfflineRequest({
         url,
@@ -148,13 +142,11 @@ apiClient.interceptors.response.use(
           typeof config.data === 'string'
             ? config.data
             : config.data !== undefined
-            ? JSON.stringify(config.data)
-            : undefined,
+              ? JSON.stringify(config.data)
+              : undefined,
       });
 
-      return Promise.reject(
-        new Error('Offline: request queued for later synchronization.')
-      );
+      return Promise.reject(new Error('Offline: request queued for later synchronization.'));
     }
 
     if (error.response?.data?.error && !error.message) {

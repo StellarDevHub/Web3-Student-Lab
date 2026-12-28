@@ -10,7 +10,6 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { markWalletProfileComplete } from '@/lib/profile-completion';
 import { authAPI, normalizeAuthResponse, User, AuthResponse } from '@/lib/api';
 import { useWallet } from './WalletContext';
 import { getSessionBroadcastManager } from '@/services/session/broadcastSync';
@@ -168,7 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Mark wallet profile complete when user and publicKey are both present
   useEffect(() => {
     if (user && publicKey) {
-      markWalletProfileComplete(publicKey, user.email);
+      // Wallet is connected; user has access without extra profile setup.
     }
   }, [user, publicKey]);
 
@@ -203,7 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setToken(null);
       clearSessionStorage();
       disconnect();
-      const publicPaths = ['/', '/auth/login', '/auth', '/auth/register'];
+      const publicPaths = ['/', '/auth/login', '/auth'];
       if (typeof window !== 'undefined' && !publicPaths.includes(window.location.pathname)) {
         window.location.href = '/auth/login';
       }
@@ -244,7 +243,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (session.user && session.token) {
         await persistSession(session);
         if (publicKey && session.user.email) {
-          markWalletProfileComplete(publicKey, session.user.email);
+          // Profile setup step removed; session is ready immediately.
         }
         return response;
       }
@@ -288,7 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (session.user && session.token) {
         await persistSession(session);
         if (publicKey && session.user.email) {
-          markWalletProfileComplete(publicKey, session.user.email);
+          // Profile setup step removed; session is ready immediately.
         }
         return response;
       }

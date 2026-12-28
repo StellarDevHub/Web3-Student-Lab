@@ -37,7 +37,6 @@
     "wallet_connected": "المحفظة متصلة",
     "connect_wallet": "ربط المحفظة",
     "open_wallet_access": "فتح وصول المحفظة",
-    "complete_profile": "أكمل الملف الشخصي",
     "start_with_wallet": "ابدأ بالمحفظة"
   },
   "language": {
@@ -87,10 +86,8 @@
       "compiling_tx": "جاري تجميع المعاملة...",
       "start_enrollment": "بدء التسجيل",
       "connect_wallet": "ربط المحفظة",
-      "complete_profile": "أكمل الملف الشخصي",
       "checking_session": "جاري التحقق من الجلسة...",
       "wizard_hint": "معالج من 5 خطوات مع حفظ التقدم",
-      "profile_hint": "أكمل ملفك الشخصي مرة واحدة، وسيبقى التسجيل متاحاً.",
       "no_gas_fees": "بدون رسوم غاز • شبكة اختبار عامة",
       "async_execution": "تنفيذ غير متزامن",
       "onchain_verification": "تحقق على السلسلة",

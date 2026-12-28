@@ -37,7 +37,6 @@
     "wallet_connected": "钱包已连接",
     "connect_wallet": "连接钱包",
     "open_wallet_access": "打开钱包访问",
-    "complete_profile": "完善资料",
     "start_with_wallet": "使用钱包开始"
   },
   "language": {
@@ -87,10 +86,8 @@
       "compiling_tx": "编译交易中...",
       "start_enrollment": "开始注册",
       "connect_wallet": "连接钱包",
-      "complete_profile": "完善资料",
       "checking_session": "检查会话中...",
       "wizard_hint": "5步向导，支持进度保存",
-      "profile_hint": "完善一次资料，注册将始终可用。",
       "no_gas_fees": "无 Gas 费 • 公共测试网",
       "async_execution": "异步执行",
       "onchain_verification": "链上验证",

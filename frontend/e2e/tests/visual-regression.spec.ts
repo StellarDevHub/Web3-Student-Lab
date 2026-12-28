@@ -4,7 +4,6 @@ const routes = [
   '/',
   '/dashboard',
   '/auth/login',
-  '/auth/register',
   '/courses',
   '/roadmap',
   '/enroll',
@@ -40,7 +39,7 @@ const routes = [
   '/performance-metrics',
   '/resource-estimator',
   '/devtools',
-  '/admin'
+  '/admin',
 ];
 
 const themes = ['light', 'dark', 'oled'] as const;
@@ -64,14 +63,16 @@ test.describe('visual regression tests', () => {
         // Inject theme settings into local storage before navigation
         await page.addInitScript((t) => {
           window.localStorage.setItem('web3-lab-theme', t);
-          const prefs = JSON.parse(window.localStorage.getItem('web3_student_lab_preferences') || '{}');
+          const prefs = JSON.parse(
+            window.localStorage.getItem('web3_student_lab_preferences') || '{}'
+          );
           prefs.theme = t;
           window.localStorage.setItem('web3_student_lab_preferences', JSON.stringify(prefs));
         }, theme);
 
         // Navigate to the target route
         await page.goto(route, { waitUntil: 'domcontentloaded' });
-        
+
         // Wait briefly for layout settlement
         await page.waitForTimeout(300);
 
@@ -82,10 +83,10 @@ test.describe('visual regression tests', () => {
             page.locator('time'),
             page.locator('.animate-pulse'),
             page.locator('.font-mono:has-text("0x")'), // Mask Ethereum hashes/addresses
-            page.locator('.font-mono:has-text("G")'),  // Mask Stellar keys
+            page.locator('.font-mono:has-text("G")'), // Mask Stellar keys
           ],
           maxDiffPixelRatio: 0.002, // strict 0.2% threshold
-          animations: 'disabled',   // disable CSS transitions & animations
+          animations: 'disabled', // disable CSS transitions & animations
         });
       });
     }

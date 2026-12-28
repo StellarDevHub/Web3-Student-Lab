@@ -37,7 +37,6 @@
     "wallet_connected": "הארנק מחובר",
     "connect_wallet": "חבר ארנק",
     "open_wallet_access": "פתח גישה לארנק",
-    "complete_profile": "השלם פרופיל",
     "start_with_wallet": "התחל עם ארנק"
   },
   "language": {
@@ -87,10 +86,8 @@
       "compiling_tx": "מקמפל עסקה...",
       "start_enrollment": "התחל הרשמה",
       "connect_wallet": "חבר ארנק",
-      "complete_profile": "השלם פרופיל",
       "checking_session": "בודק סשן...",
       "wizard_hint": "אשף 5 שלבים עם שמירת התקדמות",
-      "profile_hint": "השלם את הפרופיל פעם אחת, ואז ההרשמה תישאר זמינה.",
       "no_gas_fees": "ללא עמלות גז • רשת בדיקה ציבורית",
       "async_execution": "ביצוע אסינכרוני",
       "onchain_verification": "אימות על הרשת",
@@ -183,11 +180,7 @@
           "description": "הפסד קבוע, סיכון חוזה חכם ופשרות ברמת המערכת."
         }
       ],
-      "deliverables": [
-        "פירוק פרוטוקול DeFi",
-        "דיאגרמת זרימת טוקן",
-        "תרגיל מתמטיקה פשוט של AMM"
-      ],
+      "deliverables": ["פירוק פרוטוקול DeFi", "דיאגרמת זרימת טוקן", "תרגיל מתמטיקה פשוט של AMM"],
       "tools": ["סימולטורי AMM", "מידול בגיליון אלקטרוני", "לוחות בקרה של פרוטוקול", "כלי מסייר"]
     },
     "default": {

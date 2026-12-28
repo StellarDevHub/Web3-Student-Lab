@@ -24,42 +24,19 @@ test.beforeEach(async ({ page, installWalletMocks }) => {
 });
 
 test.describe('Complete Learner Journey', () => {
-  test('student registration and onboarding journey', async ({ page, stellarAddress }) => {
-    // Mock user registration endpoint
-    await page.route(`${API_PREFIX}/auth/register`, async (route) => {
-      await route.fulfill({
-        status: 201,
-        json: {
-          token: 'mock-learner-token-123',
-          user: {
-            id: 'learner-1',
-            email: 'student@stellar.org',
-            role: 'student',
-            stellarAddress,
-          },
-        },
-      });
-    });
+  test('wallet-connected learner accesses dashboard directly', async ({ page, stellarAddress }) => {
+    await page.addInitScript((pk) => {
+      window.sessionStorage.setItem('local_storage_cleared', 'true');
+      window.localStorage.setItem(
+        'stellar_wallet',
+        JSON.stringify({ wallet: 'Dev Mock Wallet', pk })
+      );
+    }, stellarAddress);
 
-    await page.addInitScript(
-      (pk) => {
-        window.sessionStorage.setItem('local_storage_cleared', 'true');
-        window.localStorage.setItem(
-          'stellar_wallet',
-          JSON.stringify({ wallet: 'Dev Mock Wallet', pk })
-        );
-      },
-      stellarAddress
-    );
-
-    await page.goto('/auth/register', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: /complete profile|register|sign up|create account/i })).toBeVisible();
-
-    // Fill registration form if input elements exist
-    const emailInput = page.locator('input[type="email"], input[name="email"]');
-    if (await emailInput.isVisible()) {
-      await emailInput.fill('student@stellar.org');
-    }
+    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+    await expect(
+      page.getByRole('heading', { name: /Authentication Required|Connect Web3 Wallet/i })
+    ).not.toBeVisible();
   });
 
   test('course enrollment and curriculum journey', async ({ page }) => {

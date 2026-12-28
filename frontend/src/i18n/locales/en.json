@@ -36,8 +36,7 @@
     "sign_out": "Sign out",
     "wallet_connected": "Wallet connected",
     "connect_wallet": "Connect wallet",
-    "open_wallet_access": "Open wallet access",
-    "complete_profile": "Complete profile",
+    "open_wallet_access": "Open dashboard",
     "start_with_wallet": "Start with wallet"
   },
   "language": {
@@ -87,10 +86,8 @@
       "compiling_tx": "Compiling tx...",
       "start_enrollment": "Start Enrollment",
       "connect_wallet": "Connect Wallet",
-      "complete_profile": "Complete Profile",
       "checking_session": "Checking session...",
       "wizard_hint": "5-step wizard with progress saving",
-      "profile_hint": "Finish your profile once, then enrollment will stay available.",
       "no_gas_fees": "NO GAS FEES \\u2022 PUBLIC TESTNET",
       "async_execution": "Asynchronous Execution",
       "onchain_verification": "On-chain Verification",

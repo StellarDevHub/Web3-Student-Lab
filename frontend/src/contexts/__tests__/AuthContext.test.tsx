@@ -24,10 +24,6 @@ vi.mock('../WalletContext', () => ({
   })),
 }));
 
-vi.mock('@/lib/profile-completion', () => ({
-  markWalletProfileComplete: vi.fn(),
-}));
-
 vi.mock('@/services/session/broadcastSync', () => ({
   getSessionBroadcastManager: vi.fn(() => ({
     broadcast: vi.fn(),
@@ -35,12 +31,18 @@ vi.mock('@/services/session/broadcastSync', () => ({
   })),
 }));
 
-function AuthConsumer({ onAuthReady }: { onAuthReady: (auth: ReturnType<typeof useAuth>) => void }) {
+function AuthConsumer({
+  onAuthReady,
+}: {
+  onAuthReady: (auth: ReturnType<typeof useAuth>) => void;
+}) {
   const auth = useAuth();
   React.useEffect(() => {
     onAuthReady(auth);
   }, [auth, onAuthReady]);
-  return <div data-testid="auth-ready">{auth.isAuthenticated ? 'authenticated' : 'unauthenticated'}</div>;
+  return (
+    <div data-testid="auth-ready">{auth.isAuthenticated ? 'authenticated' : 'unauthenticated'}</div>
+  );
 }
 
 describe('AuthContext Multi-Argument Token Passing & Turnstile Signatures (FE-059)', () => {
@@ -54,7 +56,11 @@ describe('AuthContext Multi-Argument Token Passing & Turnstile Signatures (FE-05
   const setup = async () => {
     render(
       <AuthProvider>
-        <AuthConsumer onAuthReady={(auth) => { authContext = auth; }} />
+        <AuthConsumer
+          onAuthReady={(auth) => {
+            authContext = auth;
+          }}
+        />
       </AuthProvider>
     );
     await waitFor(() => {
@@ -143,12 +149,7 @@ describe('AuthContext Multi-Argument Token Passing & Turnstile Signatures (FE-05
     vi.mocked(authAPI.register).mockResolvedValueOnce(mockResponse as any);
 
     await act(async () => {
-      await authContext.register(
-        'new@example.com',
-        'securePass123',
-        'Jane',
-        'Doe'
-      );
+      await authContext.register('new@example.com', 'securePass123', 'Jane', 'Doe');
     });
 
     expect(authAPI.register).toHaveBeenCalledWith({
@@ -173,7 +174,11 @@ describe('AuthContext Effect Stability & Async Logout (FE-116)', () => {
   const setup = async () => {
     render(
       <AuthProvider>
-        <AuthConsumer onAuthReady={(auth) => { authContext = auth; }} />
+        <AuthConsumer
+          onAuthReady={(auth) => {
+            authContext = auth;
+          }}
+        />
       </AuthProvider>
     );
     await waitFor(() => {
