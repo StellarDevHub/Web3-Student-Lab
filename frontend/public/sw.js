@@ -13,9 +13,9 @@
  * `src/lib/service-worker-sync.ts` — keep the two in sync.
  */
 
-const APP_CACHE = 'w3sl-app-v1';
-const LESSONS_CACHE = 'w3sl-lessons-v1';
-const TEMPLATES_CACHE = 'w3sl-templates-v1';
+const APP_CACHE = 'w3sl-app-v2';
+const LESSONS_CACHE = 'w3sl-lessons-v2';
+const TEMPLATES_CACHE = 'w3sl-templates-v2';
 const SYNC_TAG = 'w3sl-sync';
 
 const PRECACHE_URLS = ['/offline', '/offline.html', '/manifest.json'];
