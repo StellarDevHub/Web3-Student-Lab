@@ -95,8 +95,7 @@ function EnrollmentContent() {
             Wallet Connection Required
           </h2>
           <p className="mb-8 text-zinc-400">
-            Connect your wallet before starting enrollment. We can collect or match learner details
-            after that step.
+            Connect your wallet to start enrollment and unlock the learning platform.
           </p>
           <Link
             href="/auth/login"

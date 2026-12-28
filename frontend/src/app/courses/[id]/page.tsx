@@ -420,18 +420,11 @@ export default function CourseDetailPage() {
                         ? t('courses.detail.checking_session')
                         : !publicKey
                           ? t('courses.detail.connect_wallet')
-                          : !user
-                            ? t('courses.detail.complete_profile')
-                            : t('courses.detail.start_enrollment')}
+                          : t('courses.detail.start_enrollment')}
                     </button>
                     <p className="mt-4 text-center font-mono text-xs text-gray-500">
                       {t('courses.detail.wizard_hint')}
                     </p>
-                    {!isAuthLoading && !user && publicKey && (
-                      <p className="mt-2 text-center text-xs text-red-400">
-                        {t('courses.detail.profile_hint')}
-                      </p>
-                    )}
                     <p className="mt-2 text-center font-mono text-xs text-gray-600">
                       {t('courses.detail.no_gas_fees')}
                     </p>

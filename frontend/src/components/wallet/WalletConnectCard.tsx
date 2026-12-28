@@ -2,7 +2,12 @@
 
 import { useWallet, WALLET_PROVIDERS } from '@/contexts/WalletContext';
 import { CheckCircle2, Copy, RefreshCw, Wallet } from 'lucide-react';
-import { detectWalletNetwork, getAccountBalance, fundTestnetAccount, waitForTestnetFunding } from '@/lib/stellar/network';
+import {
+  detectWalletNetwork,
+  getAccountBalance,
+  fundTestnetAccount,
+  waitForTestnetFunding,
+} from '@/lib/stellar/network';
 import { useNetworkStore } from '@/stores/networkStore';
 import { useEffect, useState } from 'react';
 
@@ -33,9 +38,11 @@ export function WalletConnectCard({
 
   useEffect(() => {
     if (!publicKey) {
-      setBalance(null);
-      setWalletNetwork('unknown');
-      return;
+      const timer = window.setTimeout(() => {
+        setBalance(null);
+        setWalletNetwork('unknown');
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
 
     let cancelled = false;
@@ -49,7 +56,8 @@ export function WalletConnectCard({
         setWalletNetwork(detectedNetwork || 'unknown');
         setBalance(accountBalance);
       } catch (err) {
-        if (!cancelled) setLocalError(err instanceof Error ? err.message : 'Unable to check wallet balance');
+        if (!cancelled)
+          setLocalError(err instanceof Error ? err.message : 'Unable to check wallet balance');
       } finally {
         if (!cancelled) setIsCheckingBalance(false);
       }
@@ -126,31 +134,49 @@ export function WalletConnectCard({
               </div>
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider">
-              <span className="rounded-full border border-white/15 bg-black/30 px-3 py-1 text-gray-200">App network: {networkType}</span>
-              <span className="rounded-full border border-white/15 bg-black/30 px-3 py-1 text-gray-200">Wallet network: {walletNetwork}</span>
+              <span className="rounded-full border border-white/15 bg-black/30 px-3 py-1 text-gray-200">
+                App network: {networkType}
+              </span>
+              <span className="rounded-full border border-white/15 bg-black/30 px-3 py-1 text-gray-200">
+                Wallet network: {walletNetwork}
+              </span>
             </div>
             {networkType !== 'testnet' && (
               <div className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-100">
                 This flow targets Stellar Testnet, but the app is set to {networkType}.
-                <button type="button" onClick={() => setNetworkType('testnet')} className="mt-3 block rounded-lg bg-amber-300 px-3 py-2 font-bold text-black hover:bg-amber-200">
+                <button
+                  type="button"
+                  onClick={() => setNetworkType('testnet')}
+                  className="mt-3 block rounded-lg bg-amber-300 px-3 py-2 font-bold text-black hover:bg-amber-200"
+                >
                   Switch app to Testnet
                 </button>
               </div>
             )}
             {walletNetwork === 'mainnet' && (
               <div className="mt-4 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-sm text-red-100">
-                Wallet network mismatch: this action requires Testnet. Switch the wallet network in its extension before signing.
+                Wallet network mismatch: this action requires Testnet. Switch the wallet network in
+                its extension before signing.
               </div>
             )}
             {(walletNetwork === 'testnet' || walletNetwork === 'unknown') && (
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/30 p-4">
                 <div className="text-sm text-gray-200">
                   <span className="font-semibold">Testnet balance:</span>{' '}
-                  {isCheckingBalance ? 'Checking…' : balance === null ? 'Account not funded' : `${balance.toFixed(2)} XLM`}
+                  {isCheckingBalance
+                    ? 'Checking…'
+                    : balance === null
+                      ? 'Account not funded'
+                      : `${balance.toFixed(2)} XLM`}
                   {(balance ?? 0) < 2 && !isCheckingBalance && ' · 2 XLM needed'}
                 </div>
                 {(balance ?? 0) < 2 && !isCheckingBalance && (
-                  <button type="button" onClick={handleFundTestnet} disabled={isFunding} className="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-3 py-2 text-sm font-bold text-black hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-60">
+                  <button
+                    type="button"
+                    onClick={handleFundTestnet}
+                    disabled={isFunding}
+                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-3 py-2 text-sm font-bold text-black hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
                     <RefreshCw className={`h-4 w-4 ${isFunding ? 'animate-spin' : ''}`} />
                     {isFunding ? 'Funding and checking…' : 'Fund with Friendbot'}
                   </button>
@@ -158,7 +184,9 @@ export function WalletConnectCard({
               </div>
             )}
             {(error || localError) && (
-              <div className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">{error || localError}</div>
+              <div className="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">
+                {error || localError}
+              </div>
             )}
             <div className="mt-4 rounded-xl border border-white/10 bg-black/30 p-4">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-gray-500">
@@ -234,7 +262,7 @@ export function WalletConnectCard({
           )}
 
           <p className="text-xs leading-6 text-gray-500">
-            Connect a Stellar wallet first. After that we can ask for your learner details.
+            Connect a Stellar wallet to unlock the dashboard and all platform features.
           </p>
         </div>
       )}
