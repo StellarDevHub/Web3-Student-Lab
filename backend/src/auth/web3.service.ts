@@ -1,21 +1,17 @@
+import crypto from 'node:crypto';
 import { ethers } from 'ethers';
 import prisma from '../db/index.js';
 import { generateAccessToken, generateRefreshToken, TokenPayload } from './token.service.js';
 import { formatUserResponse } from './auth.service.js';
 
 const NONCE_EXPIRY_MINUTES = 5;
-const NONCE_LENGTH = 32;
+const NONCE_BYTES = 32;
 
 /**
- * Generate a cryptographically secure random nonce
+ * Generate a cryptographically secure 256-bit random nonce using Node's CSPRNG
  */
 export const generateNonce = (): string => {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let result = '';
-  for (let i = 0; i < NONCE_LENGTH; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return result;
+  return crypto.randomBytes(NONCE_BYTES).toString('hex');
 };
 
 /**
