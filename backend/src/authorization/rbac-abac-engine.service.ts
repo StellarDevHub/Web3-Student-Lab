@@ -1,10 +1,24 @@
 import { Injectable, Logger, ForbiddenException } from '@nestjs/common';
 
+export type DeadlineExtensionEntry = {
+  userId?: string;
+  userIds?: string[];
+  expiresAt?: string | Date;
+  extendedDeadline?: string | Date;
+  until?: string | Date;
+};
+
+export type DeadlineExtensionInput =
+  | string
+  | Date
+  | DeadlineExtensionEntry
+  | Array<string | DeadlineExtensionEntry>
+  | Record<string, string | Date>;
+
 /**
  * BE-035: Granular Role-Based Access Control (RBAC) with ABAC Policy Engine.
  * Supports complex multi-role workflows with attribute-based conditions.
  */
-@Injectable()
 export class RbacAbacEngineService {
   private readonly logger = new Logger(RbacAbacEngineService.name);
 
@@ -63,25 +77,33 @@ export class RbacAbacEngineService {
   // ABAC policies
   private readonly abacPolicies: Array<{
     name: string;
+    roles?: string[];
     condition: (context: any) => boolean;
     allowedActions: string[];
   }> = [
     {
       name: 'student_own_grade_policy',
+      roles: ['student'],
       condition: (ctx) =>
-        ctx.user.role === 'student' && ctx.targetUserId === ctx.user.id,
+        ctx.user?.role === 'student' && ctx.targetUserId === ctx.user.id,
       allowedActions: ['grade.view_own'],
     },
     {
       name: 'ta_assigned_course_policy',
+      roles: ['ta'],
       condition: (ctx) =>
-        ctx.user.role === 'ta' && ctx.user.assignedCourses?.includes(ctx.courseId),
+        ctx.user?.role === 'ta' &&
+        Boolean(ctx.courseId) &&
+        Boolean(ctx.user.assignedCourses?.includes(ctx.courseId)),
       allowedActions: ['assignment.grade', 'grade.view_all', 'feedback.create'],
     },
     {
       name: 'instructor_own_course_policy',
+      roles: ['instructor'],
       condition: (ctx) =>
-        ctx.user.role === 'instructor' && ctx.user.ownedCourses?.includes(ctx.courseId),
+        ctx.user?.role === 'instructor' &&
+        Boolean(ctx.courseId) &&
+        Boolean(ctx.user.ownedCourses?.includes(ctx.courseId)),
       allowedActions: [
         'course.edit',
         'assignment.create',
@@ -91,21 +113,104 @@ export class RbacAbacEngineService {
     },
     {
       name: 'time_based_submission_policy',
-      condition: (ctx) => {
-        const now = new Date();
-        return ctx.assignment?.deadlineExtension?.includes(ctx.user.id) &&
-          now < new Date(ctx.assignment.deadline)
-          ? true
-          : now < new Date(ctx.assignment.deadline);
-      },
+      condition: (ctx) => this.isSubmissionWindowOpen(ctx),
       allowedActions: ['assignment.submit'],
     },
     {
       name: 'auditor_readonly_policy',
-      condition: (ctx) => ctx.user.role === 'auditor',
+      roles: ['auditor'],
+      condition: (ctx) => ctx.user?.role === 'auditor',
       allowedActions: ['course.view', 'assignment.view_all', 'grade.view_all'],
     },
   ];
+
+  private buildEvaluationContext(userId: string, userRole: string, context?: any): any {
+    const mergedUser = {
+      ...(context?.assignedCourses !== undefined ? { assignedCourses: context.assignedCourses } : {}),
+      ...(context?.ownedCourses !== undefined ? { ownedCourses: context.ownedCourses } : {}),
+      ...context?.user,
+      id: userId,
+      role: userRole,
+    };
+    if (context && typeof context === 'object') {
+      context.user = mergedUser;
+      return context;
+    }
+    return { user: mergedUser };
+  }
+
+  private getApplicablePolicies(userRole: string, action: string) {
+    return this.abacPolicies.filter(
+      (policy) =>
+        policy.allowedActions.includes(action) &&
+        (!policy.roles || policy.roles.includes(userRole)),
+    );
+  }
+
+  private isFutureDate(value: unknown, now: Date): boolean {
+    if (!(value instanceof Date) && typeof value !== 'string' && typeof value !== 'number') {
+      return false;
+    }
+    const parsed = new Date(value);
+    return !Number.isNaN(parsed.getTime()) && now < parsed;
+  }
+
+  private isSubmissionWindowOpen(ctx: any): boolean {
+    if (!ctx?.assignment?.deadline) {
+      return false;
+    }
+    const now = new Date();
+    const deadline = new Date(ctx.assignment.deadline);
+    if (Number.isNaN(deadline.getTime())) {
+      return false;
+    }
+    if (now < deadline) {
+      return true;
+    }
+    return this.hasActiveDeadlineExtension(ctx.assignment, ctx.user?.id, now);
+  }
+
+  private hasActiveDeadlineExtension(assignment: any, userId: string | undefined, now: Date): boolean {
+    const ext = assignment?.deadlineExtension;
+    if (!ext) {
+      return false;
+    }
+    if (ext instanceof Date || typeof ext === 'string' || typeof ext === 'number') {
+      return this.isFutureDate(ext, now);
+    }
+    if (Array.isArray(ext)) {
+      const matchedEntry = ext.find(
+        (item) => typeof item === 'object' && item !== null && (!item.userId || item.userId === userId),
+      );
+      if (matchedEntry) {
+        return this.isFutureDate(
+          matchedEntry.expiresAt ?? matchedEntry.extendedDeadline ?? matchedEntry.until ?? matchedEntry.deadline,
+          now,
+        );
+      }
+      if (userId && ext.includes(userId)) {
+        return this.isFutureDate(
+          assignment.deadlineExtensionExpiresAt ?? assignment.extensionDeadline ?? assignment.extendedDeadline,
+          now,
+        );
+      }
+      return false;
+    }
+    if (typeof ext === 'object') {
+      const expiryCandidate = ext.expiresAt ?? ext.extendedDeadline ?? ext.until ?? ext.deadline;
+      if (expiryCandidate !== undefined) {
+        const userAllowed =
+          (Array.isArray(ext.userIds) ? Boolean(userId && ext.userIds.includes(userId)) : true) &&
+          (Array.isArray(ext.users) ? Boolean(userId && ext.users.includes(userId)) : true) &&
+          (typeof ext.userId === 'string' ? ext.userId === userId : true);
+        return userAllowed && this.isFutureDate(expiryCandidate, now);
+      }
+      if (userId && Object.prototype.hasOwnProperty.call(ext, userId)) {
+        return this.isFutureDate(ext[userId], now);
+      }
+    }
+    return false;
+  }
 
   /**
    * Check if user has permission to perform action
@@ -116,31 +221,35 @@ export class RbacAbacEngineService {
     action: string,
     context?: any,
   ): boolean {
-    // Admin bypass
     if (userRole === 'admin') {
       return true;
     }
 
-    // Check role-based permissions
     const permissions = this.rolePermissions[userRole] || new Set();
-    if (permissions.has('*') || permissions.has(action)) {
+    if (permissions.has('*')) {
       return true;
     }
 
-    // Check ABAC policies
-    if (context) {
-      context.user = { id: userId, role: userRole };
-      const matchingPolicies = this.abacPolicies.filter(
-        (policy) =>
-          policy.condition(context) && policy.allowedActions.includes(action),
-      );
+    const hasRolePermission = permissions.has(action);
+    const applicablePolicies = this.getApplicablePolicies(userRole, action);
 
-      if (matchingPolicies.length > 0) {
-        return true;
+    if (!hasRolePermission) {
+      const roleGrantPolicies = applicablePolicies.filter(
+        (policy) => Array.isArray(policy.roles) && policy.roles.includes(userRole),
+      );
+      if (!context || roleGrantPolicies.length === 0) {
+        return false;
       }
+      const evalContext = this.buildEvaluationContext(userId, userRole, context);
+      return roleGrantPolicies.some((policy) => policy.condition(evalContext));
     }
 
-    return false;
+    if (applicablePolicies.length === 0) {
+      return true;
+    }
+
+    const evalContext = this.buildEvaluationContext(userId, userRole, context);
+    return applicablePolicies.every((policy) => policy.condition(evalContext));
   }
 
   /**
@@ -166,19 +275,20 @@ export class RbacAbacEngineService {
   getUserPermissions(userRole: string, context?: any): string[] {
     const rolePermissions: string[] = Array.from(this.rolePermissions[userRole] || new Set<string>());
 
-    if (!context) {
+    if (!context || userRole === 'admin' || rolePermissions.includes('*')) {
       return rolePermissions;
     }
 
-    // Add ABAC-granted permissions
-    const abacPermissions: string[] = [];
-    for (const policy of this.abacPolicies) {
-      if (policy.condition(context)) {
-        abacPermissions.push(...policy.allowedActions);
-      }
-    }
+    const userId = context.user?.id ?? context.userId ?? '';
+    const evalContext = this.buildEvaluationContext(userId, userRole, context);
 
-    return Array.from(new Set<string>([...rolePermissions, ...abacPermissions]));
+    return rolePermissions.filter((action) => {
+      const applicablePolicies = this.getApplicablePolicies(userRole, action);
+      return (
+        applicablePolicies.length === 0 ||
+        applicablePolicies.every((policy) => policy.condition(evalContext))
+      );
+    });
   }
 
   /**
@@ -261,20 +371,23 @@ export class RbacAbacEngineService {
 
     if (userRole === 'admin') {
       reason = 'Admin bypass';
-    } else if (this.rolePermissions[userRole]?.has(action)) {
-      reason = `Granted by role: ${userRole}`;
-    } else if (context) {
-      const matchingPolicy = this.abacPolicies.find(
-        (p) =>
-          p.condition(context) && p.allowedActions.includes(action),
-      );
-      if (matchingPolicy) {
-        reason = `Granted by ABAC policy: ${matchingPolicy.name}`;
-      } else {
-        reason = 'No matching policies';
-      }
     } else {
-      reason = 'Permission not granted';
+      const applicablePolicies = this.getApplicablePolicies(userRole, action);
+      const evalContext = this.buildEvaluationContext(userId, userRole, context);
+      const failedPolicy = applicablePolicies.find((p) => !p.condition(evalContext));
+      const matchedPolicy = applicablePolicies.find((p) => p.condition(evalContext));
+
+      if (allowed && matchedPolicy) {
+        reason = `Granted by ABAC policy: ${matchedPolicy.name}`;
+      } else if (allowed && this.rolePermissions[userRole]?.has(action)) {
+        reason = `Granted by role: ${userRole}`;
+      } else if (!allowed && this.rolePermissions[userRole]?.has(action) && failedPolicy) {
+        reason = `Denied by ABAC policy: ${failedPolicy.name}`;
+      } else if (context) {
+        reason = 'No matching policies';
+      } else {
+        reason = 'Permission not granted';
+      }
     }
 
     return {
@@ -300,7 +413,10 @@ export class RbacAbacEngineService {
     targetUserId?: string;
     assignment?: {
       deadline: string;
-      deadlineExtension?: string[];
+      deadlineExtension?: DeadlineExtensionInput;
+      extensionDeadline?: string | Date;
+      extendedDeadline?: string | Date;
+      deadlineExtensionExpiresAt?: string | Date;
     };
   }): boolean {
     return this.hasPermission(
@@ -311,3 +427,5 @@ export class RbacAbacEngineService {
     );
   }
 }
+
+Injectable()(RbacAbacEngineService);
